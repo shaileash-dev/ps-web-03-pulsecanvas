@@ -1,5 +1,6 @@
 import { CanvasItemSnapshot } from '../crdt/docSchema';
 import { translator } from '../i18n/translator';
+import { RecognizedPenNote, recognizePenClusters } from './handwriting';
 
 export interface FrameSummarySection {
   frameId: string;
@@ -7,11 +8,21 @@ export interface FrameSummarySection {
   items: Array<{ id: string; type: string; text: string; updatedBy: string }>;
 }
 
+export interface HandwrittenSummaryNote {
+  id: string;
+  text: string;
+  strokeCount: number;
+  source: 'vision-llm' | 'ocr-local' | 'shape-fallback';
+  frameTitle?: string;
+  createdBy: string;
+}
+
 export interface BoardSummary {
   headline: string;
   overview: string;
   sections: FrameSummarySection[];
   ungrouped: Array<{ id: string; type: string; text: string; updatedBy: string }>;
+  handwrittenNotes: HandwrittenSummaryNote[];
   flows: string[];
   actionItems: string[];
   contributors: string[];
@@ -21,6 +32,8 @@ export interface BoardSummary {
     stickies: number;
     shapes: number;
     connectors: number;
+    penStrokes: number;
+    penNotes: number;
   };
   mode: 'ai-llm' | 'smart-local';
   generatedAt: number;
@@ -31,9 +44,7 @@ function cleanSnippet(raw: string): string {
   return raw.replace(/\s+/g, ' ').trim();
 }
 
-function isInsideFrame(item: CanvasItemSnapshot, frame: CanvasItemSnapshot): boolean {
-  const cx = item.x + item.width / 2;
-  const cy = item.y + item.height / 2;
+function isCenterInsideFrame(cx: number, cy: number, frame: CanvasItemSnapshot): boolean {
   return (
     cx >= frame.x &&
     cx <= frame.x + frame.width &&
@@ -42,15 +53,23 @@ function isInsideFrame(item: CanvasItemSnapshot, frame: CanvasItemSnapshot): boo
   );
 }
 
+function isInsideFrame(item: CanvasItemSnapshot, frame: CanvasItemSnapshot): boolean {
+  return isCenterInsideFrame(item.x + item.width / 2, item.y + item.height / 2, frame);
+}
+
 /**
  * Deterministic spatial + connector-graph analyzer that works 100% offline
- * with zero API key, grouping sticky notes inside Layout Boxes, tracing
- * connector edges, and extracting bullet/priority action items.
+ * with zero API key, grouping sticky notes & recognized handwritten pen notes
+ * inside Layout Boxes, tracing connector edges, and extracting action items.
  */
-export function buildLocalBoardSummary(items: CanvasItemSnapshot[]): BoardSummary {
+export function buildLocalBoardSummary(
+  items: CanvasItemSnapshot[],
+  recognizedPenNotes: RecognizedPenNote[] = []
+): BoardSummary {
   const frames = items.filter((i) => i.type === 'frame');
   const stickies = items.filter((i) => i.type === 'sticky');
   const connectors = items.filter((i) => i.type === 'connector');
+  const penStrokes = items.filter((i) => i.type === 'pen');
   const shapes = items.filter((i) => i.type === 'rect' || i.type === 'circle' || i.type === 'text');
   const contentItems = items.filter((i) => i.type !== 'frame' && i.type !== 'connector' && i.type !== 'pen');
 
@@ -60,6 +79,7 @@ export function buildLocalBoardSummary(items: CanvasItemSnapshot[]): BoardSummar
   }
 
   const assignedIds = new Set<string>();
+  const penFrameByCluster = new Map<string, string>();
   const sections: FrameSummarySection[] = frames.map((frame) => {
     const inside = contentItems
       .filter((it) => !assignedIds.has(it.id) && isInsideFrame(it, frame))
@@ -73,12 +93,41 @@ export function buildLocalBoardSummary(items: CanvasItemSnapshot[]): BoardSummar
         };
       });
 
+    for (const penNote of recognizedPenNotes) {
+      if (penFrameByCluster.has(penNote.clusterId)) continue;
+      if (
+        isCenterInsideFrame(
+          penNote.x + penNote.width / 2,
+          penNote.y + penNote.height / 2,
+          frame
+        )
+      ) {
+        const frameLabel = cleanSnippet(frame.title) || 'Layout Box';
+        penFrameByCluster.set(penNote.clusterId, frameLabel);
+        inside.push({
+          id: penNote.clusterId,
+          type: 'pen',
+          text: penNote.text,
+          updatedBy: penNote.createdBy,
+        });
+      }
+    }
+
     return {
       frameId: frame.id,
       frameTitle: cleanSnippet(frame.title) || 'Layout Box',
       items: inside,
     };
   });
+
+  const handwrittenNotes: HandwrittenSummaryNote[] = recognizedPenNotes.map((pn) => ({
+    id: pn.clusterId,
+    text: pn.text,
+    strokeCount: pn.strokeIds.length,
+    source: pn.source,
+    frameTitle: penFrameByCluster.get(pn.clusterId),
+    createdBy: pn.createdBy,
+  }));
 
   const ungrouped = contentItems
     .filter((it) => !assignedIds.has(it.id))
@@ -127,6 +176,16 @@ export function buildLocalBoardSummary(items: CanvasItemSnapshot[]): BoardSummar
     if (actionItems.length >= 10) break;
   }
 
+  // Include legible handwritten pen notes in action items & takeaways
+  for (const pn of recognizedPenNotes) {
+    if (pn.source === 'shape-fallback') continue;
+    const cleaned = cleanSnippet(pn.text);
+    if (cleaned && !seenActions.has(cleaned) && actionItems.length < 10) {
+      seenActions.add(cleaned);
+      actionItems.push(`Ink note: ${cleaned}`);
+    }
+  }
+
   const contributorSet = new Set<string>();
   for (const it of items) {
     if (it.createdBy && it.createdBy !== 'unknown') contributorSet.add(it.createdBy);
@@ -138,12 +197,17 @@ export function buildLocalBoardSummary(items: CanvasItemSnapshot[]): BoardSummar
   const headline =
     frames.length > 0
       ? `Workspace covers ${frames.length} layout section(s): ${frameNames}`
-      : `Creative space contains ${contentItems.length} visual notes & components`;
+      : `Creative space contains ${contentItems.length + handwrittenNotes.length} visual notes & components`;
+
+  const penSummaryClause =
+    penStrokes.length > 0
+      ? `, and ${handwrittenNotes.length} handwritten pen cluster(s) (${penStrokes.length} strokes)`
+      : '';
 
   const overview =
     items.length === 0
-      ? 'The canvas is currently empty. Add sticky notes, layout boxes, or shapes to generate a summary.'
-      : `Analyzed ${items.length} canvas elements (${frames.length} layout boxes, ${stickies.length} sticky notes, ${shapes.length} shapes, and ${connectors.length} connectors)` +
+      ? 'The canvas is currently empty. Add sticky notes, layout boxes, pen sketches, or shapes to generate a summary.'
+      : `Analyzed ${items.length} canvas elements (${frames.length} layout boxes, ${stickies.length} sticky notes, ${shapes.length} shapes, ${connectors.length} connectors${penSummaryClause})` +
         (contributors.length > 0 ? ` authored by ${contributors.join(', ')}.` : '.');
 
   const mdLines: string[] = [
@@ -154,6 +218,15 @@ export function buildLocalBoardSummary(items: CanvasItemSnapshot[]): BoardSummar
     overview,
     ``,
   ];
+
+  if (handwrittenNotes.length > 0) {
+    mdLines.push(`## Handwritten Pen Notes`);
+    for (const hn of handwrittenNotes) {
+      const scope = hn.frameTitle ? ` *(in ${hn.frameTitle})*` : '';
+      mdLines.push(`- **[pen • ${hn.strokeCount} strokes]** ${hn.text}${scope}`);
+    }
+    mdLines.push(``);
+  }
 
   if (sections.length > 0) {
     mdLines.push(`## Sections by Layout Box`);
@@ -198,6 +271,7 @@ export function buildLocalBoardSummary(items: CanvasItemSnapshot[]): BoardSummar
     overview,
     sections,
     ungrouped,
+    handwrittenNotes,
     flows,
     actionItems,
     contributors,
@@ -207,6 +281,8 @@ export function buildLocalBoardSummary(items: CanvasItemSnapshot[]): BoardSummar
       stickies: stickies.length,
       shapes: shapes.length,
       connectors: connectors.length,
+      penStrokes: penStrokes.length,
+      penNotes: handwrittenNotes.length,
     },
     mode: 'smart-local',
     generatedAt: Date.now(),
@@ -219,7 +295,8 @@ export async function summarizeCreativeSpace(
   allowNetwork: boolean,
   preferredLang: string
 ): Promise<BoardSummary> {
-  const local = buildLocalBoardSummary(items);
+  const recognizedPenNotes = await recognizePenClusters(items, allowNetwork);
+  const local = buildLocalBoardSummary(items, recognizedPenNotes);
 
   // If online and server has an LLM key configured, upgrade headline/overview/actionItems
   if (allowNetwork && items.length > 0 && typeof fetch === 'function') {
@@ -231,6 +308,7 @@ export async function summarizeCreativeSpace(
           stats: local.stats,
           sections: local.sections,
           ungrouped: local.ungrouped,
+          handwrittenNotes: local.handwrittenNotes,
           flows: local.flows,
           contributors: local.contributors,
         }),
@@ -271,6 +349,13 @@ export async function summarizeCreativeSpace(
     local.ungrouped = local.ungrouped.map((it) => ({
       ...it,
       text: translator.getDisplayText(it.text, preferredLang, allowNetwork).text,
+    }));
+    local.handwrittenNotes = local.handwrittenNotes.map((hn) => ({
+      ...hn,
+      text: translator.getDisplayText(hn.text, preferredLang, allowNetwork).text,
+      frameTitle: hn.frameTitle
+        ? translator.getDisplayText(hn.frameTitle, preferredLang, allowNetwork).text
+        : undefined,
     }));
     local.actionItems = local.actionItems.map(
       (a) => translator.getDisplayText(a, preferredLang, allowNetwork).text

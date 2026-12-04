@@ -1,11 +1,13 @@
 import React from 'react';
-import { ArrowDownToLine, ArrowUpToLine, Trash2 } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpToLine, Sparkles, Trash2 } from 'lucide-react';
 import { CanvasItemSnapshot, TaskPriority, TaskStatus } from '../crdt/docSchema';
 
 interface InspectorProps {
   selectedItems: CanvasItemSnapshot[];
   onUpdateProps: (id: string, updates: Partial<CanvasItemSnapshot>) => void;
   onDeleteSelected: () => void;
+  onConvertPenToNote?: () => void;
+  convertingPen?: boolean;
 }
 
 const FILL_SWATCHES = [
@@ -22,6 +24,8 @@ export const Inspector: React.FC<InspectorProps> = ({
   selectedItems,
   onUpdateProps,
   onDeleteSelected,
+  onConvertPenToNote,
+  convertingPen = false,
 }) => {
   if (selectedItems.length === 0) return null;
 
@@ -90,20 +94,37 @@ export const Inspector: React.FC<InspectorProps> = ({
           </div>
 
           {primary.type === 'pen' && (
-            <div className="inspector-section">
-              <div className="inspector-label">Stroke Width ({primary.strokeWidth}px)</div>
-              <div className="size-row">
-                {[2, 4, 7].map((w) => (
-                  <button
-                    key={w}
-                    className={`size-pill ${primary.strokeWidth === w ? 'size-pill-active' : ''}`}
-                    onClick={() => applyToAll({ strokeWidth: w })}
-                  >
-                    {w}px
-                  </button>
-                ))}
+            <>
+              <div className="inspector-section">
+                <div className="inspector-label">Stroke Width ({primary.strokeWidth}px)</div>
+                <div className="size-row">
+                  {[2, 4, 7].map((w) => (
+                    <button
+                      key={w}
+                      className={`size-pill ${primary.strokeWidth === w ? 'size-pill-active' : ''}`}
+                      onClick={() => applyToAll({ strokeWidth: w })}
+                    >
+                      {w}px
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+
+              {onConvertPenToNote && (
+                <div className="inspector-section">
+                  <button
+                    type="button"
+                    className="inspector-ocr-btn"
+                    onClick={onConvertPenToNote}
+                    disabled={convertingPen}
+                    title="Recognize handwritten ink and convert it into an editable Sticky Note"
+                  >
+                    <Sparkles size={14} />
+                    <span>{convertingPen ? 'Reading Ink...' : 'Ink → Sticky Note'}</span>
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </>
       )}

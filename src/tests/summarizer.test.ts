@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { createItemInDoc, readAllItems } from '../crdt/docSchema';
 import { buildLocalBoardSummary } from '../ai/summarizer';
+import { cleanRecognizedOcrText, clusterPenStrokes, recognizePenClusters } from '../ai/handwriting';
 
 describe('AI Creative Space Summarizer', () => {
   it('groups items by layout box, traces connector flows, and extracts action items', () => {
@@ -78,5 +79,104 @@ describe('AI Creative Space Summarizer', () => {
     expect(summary.contributors).toEqual(expect.arrayContaining(['Alice', 'Bob']));
     expect(summary.markdown).toContain('# Creative Space Summary');
     expect(frameId).toBeTruthy();
+  });
+
+  it('clusters adjacent pen strokes, filters OCR noise, and summarizes handwritten notes inside frames', async () => {
+    const doc = new Y.Doc();
+    const origin = Symbol('pen-summary');
+
+    const frameId = createItemInDoc(
+      doc,
+      { type: 'frame', x: 0, y: 0, width: 600, height: 400, title: 'Whiteboard Ideas', createdBy: 'Alice' },
+      origin
+    );
+
+    // Two adjacent strokes forming one handwritten cluster inside the frame
+    createItemInDoc(
+      doc,
+      {
+        type: 'pen',
+        x: 60,
+        y: 90,
+        width: 30,
+        height: 50,
+        points: [
+          [0, 1],
+          [0.5, 0],
+          [1, 1],
+        ],
+        createdBy: 'Alice',
+      },
+      origin
+    );
+    createItemInDoc(
+      doc,
+      {
+        type: 'pen',
+        x: 110,
+        y: 92,
+        width: 32,
+        height: 48,
+        points: [
+          [0, 0],
+          [1, 0],
+          [0, 1],
+        ],
+        createdBy: 'Alice',
+      },
+      origin
+    );
+
+    // One distant standalone circular sketch outside the frame
+    createItemInDoc(
+      doc,
+      {
+        type: 'pen',
+        x: 780,
+        y: 220,
+        width: 80,
+        height: 80,
+        points: [
+          [0.5, 0],
+          [1, 0.5],
+          [0.5, 1],
+          [0, 0.5],
+          [0.5, 0.05],
+          [0.52, 0.02],
+        ],
+        createdBy: 'Bob',
+      },
+      origin
+    );
+
+    const items = readAllItems(doc);
+    const clusters = clusterPenStrokes(items);
+    expect(clusters).toHaveLength(2);
+    expect(clusters[0].strokeIds).toHaveLength(2);
+    expect(clusters[1].strokeIds).toHaveLength(1);
+
+    // Offline fallback summarizes clusters deterministically without network
+    const offlineRecognized = await recognizePenClusters(items, false);
+    expect(offlineRecognized).toHaveLength(2);
+    expect(offlineRecognized[1].text).toBe('Handwritten circle / loop');
+
+    // Feed recognized text into buildLocalBoardSummary and verify integration
+    const withTranscribed = [
+      { ...offlineRecognized[0], text: 'FIX API SYNC', source: 'ocr-local' as const, confidence: 88 },
+      offlineRecognized[1],
+    ];
+    const summary = buildLocalBoardSummary(items, withTranscribed);
+
+    expect(summary.stats.penStrokes).toBe(3);
+    expect(summary.stats.penNotes).toBe(2);
+    expect(summary.handwrittenNotes).toHaveLength(2);
+    expect(summary.handwrittenNotes[0].frameTitle).toBe('Whiteboard Ideas');
+    expect(summary.sections.find((s) => s.frameId === frameId)?.items.some((i) => i.text === 'FIX API SYNC')).toBe(
+      true
+    );
+    expect(summary.actionItems).toContain('Ink note: FIX API SYNC');
+    expect(summary.markdown).toContain('## Handwritten Pen Notes');
+    expect(cleanRecognizedOcrText('|~_', 10)).toBe('');
+    expect(cleanRecognizedOcrText('FIX API\n', 82)).toBe('FIX API');
   });
 });

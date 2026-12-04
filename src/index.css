@@ -650,6 +650,33 @@ body,
   background: rgba(244, 63, 94, 0.28);
 }
 
+.inspector-ocr-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.18), rgba(168, 85, 247, 0.2));
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.1s, border-color 0.15s;
+}
+
+.inspector-ocr-btn:hover:not(:disabled) {
+  border-color: #38bdf8;
+  transform: translateY(-1px);
+}
+
+.inspector-ocr-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
 .inspector-section {
   display: flex;
   flex-direction: column;

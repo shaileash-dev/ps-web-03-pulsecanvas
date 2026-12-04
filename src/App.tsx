@@ -10,6 +10,7 @@ import { TopBar } from './components/TopBar';
 import { KanbanView } from './views/KanbanView';
 import { MindMapView } from './views/MindMapView';
 import { TableView } from './views/TableView';
+import { clusterPenStrokes, recognizePenClusters } from './ai/handwriting';
 import { BoardSummary, summarizeCreativeSpace } from './ai/summarizer';
 import { exportBoardPng } from './export/exporters';
 import { CanvasItemSnapshot } from './crdt/docSchema';
@@ -54,6 +55,7 @@ export const App: React.FC = () => {
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryData, setSummaryData] = useState<BoardSummary | null>(null);
+  const [convertingPen, setConvertingPen] = useState(false);
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('canvas');
   const [activeTool, setActiveTool] = useState<ToolType>('select');
   const [items, setItems] = useState<CanvasItemSnapshot[]>([]);
@@ -186,6 +188,46 @@ export const App: React.FC = () => {
     }
   }, [store, syncStatus.status, preferredLang]);
 
+  const handleConvertPenToNote = useCallback(async () => {
+    if (!store || selectedIds.length === 0 || convertingPen) return;
+    const allItems = store.getItems();
+    const selectedSet = new Set(selectedIds);
+    const matchedClusters = clusterPenStrokes(allItems).filter((cl) =>
+      cl.strokeIds.some((sid) => selectedSet.has(sid))
+    );
+    if (matchedClusters.length === 0) return;
+
+    setConvertingPen(true);
+    try {
+      const targetStrokes = matchedClusters.flatMap((cl) => cl.strokes);
+      const recognized = await recognizePenClusters(targetStrokes, syncStatus.status === 'connected');
+      if (recognized.length === 0) return;
+
+      const createdIds: string[] = [];
+      const toDelete: string[] = [];
+      store.stopUndoCapturing();
+      for (const note of recognized) {
+        const stickyId = store.createItem({
+          type: 'sticky',
+          x: Math.round(note.x),
+          y: Math.round(note.y),
+          width: Math.max(190, Math.round(note.width + 40)),
+          height: Math.max(130, Math.round(note.height + 50)),
+          fill: '#FEF08A',
+          stroke: '#EAB308',
+          text: note.text,
+        });
+        createdIds.push(stickyId);
+        toDelete.push(...note.strokeIds);
+      }
+      store.deleteItems(toDelete);
+      store.stopUndoCapturing();
+      setSelectedIds(createdIds);
+    } finally {
+      setConvertingPen(false);
+    }
+  }, [store, selectedIds, convertingPen, syncStatus.status]);
+
   const handleEnterRoom = useCallback((nextSession: EnteredRoomSession) => {
     if (typeof sessionStorage !== 'undefined') {
       try {
@@ -298,6 +340,8 @@ export const App: React.FC = () => {
                 store.deleteItems(selectedIds);
                 setSelectedIds([]);
               }}
+              onConvertPenToNote={() => void handleConvertPenToNote()}
+              convertingPen={convertingPen}
             />
 
             <JudgePanel

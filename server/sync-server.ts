@@ -525,6 +525,143 @@ const server = http.createServer((req, res) => {
         return;
       }
 
+      if (reqUrl.pathname === '/api/recognize-pen' && req.method === 'POST') {
+        let clusters: Array<{ id?: string; imageDataUrl?: string }> = [];
+        try {
+          const chunks: Buffer[] = [];
+          for await (const chunk of req) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          }
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+            clusters?: Array<{ id?: string; imageDataUrl?: string }>;
+          };
+          if (Array.isArray(body.clusters)) {
+            clusters = body.clusters
+              .filter(
+                (c) =>
+                  typeof c.id === 'string' &&
+                  typeof c.imageDataUrl === 'string' &&
+                  c.imageDataUrl.startsWith('data:image/png;base64,') &&
+                  c.imageDataUrl.length < 450_000
+              )
+              .slice(0, 8);
+          }
+        } catch {
+          clusters = [];
+        }
+
+        const geminiKey = process.env.GEMINI_API_KEY || '';
+        const openaiKey = process.env.OPENAI_API_KEY || '';
+        let ocrResult: { usedLlm: boolean; results: Array<{ id: string; text: string }> } = {
+          usedLlm: false,
+          results: [],
+        };
+
+        if (clusters.length > 0 && geminiKey) {
+          try {
+            const parts: Array<Record<string, unknown>> = [
+              {
+                text:
+                  'Read the handwritten words or short labels in each numbered whiteboard crop below. ' +
+                  'Return strict JSON `{ "results": [{ "id": string, "text": string }] }`. ' +
+                  'Use exact transcribed text if legible, or "" if it is only a simple shape/line.',
+              },
+            ];
+            for (const cl of clusters) {
+              const b64 = cl.imageDataUrl!.split(',')[1];
+              parts.push({ text: `Cluster ID: ${cl.id}` });
+              parts.push({ inlineData: { mimeType: 'image/png', data: b64 } });
+            }
+
+            const resp = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(
+                geminiKey
+              )}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  contents: [{ parts }],
+                  generationConfig: { responseMimeType: 'application/json' },
+                }),
+                signal: AbortSignal.timeout(7000),
+              }
+            );
+            if (resp.ok) {
+              const data = (await resp.json()) as {
+                candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+              };
+              const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+              if (text) {
+                const parsed = JSON.parse(text) as { results?: Array<{ id?: string; text?: string }> };
+                if (Array.isArray(parsed.results)) {
+                  ocrResult = {
+                    usedLlm: true,
+                    results: parsed.results
+                      .filter((r): r is { id: string; text: string } => typeof r.id === 'string' && typeof r.text === 'string')
+                      .map((r) => ({ id: r.id, text: r.text.trim() })),
+                  };
+                }
+              }
+            }
+          } catch {
+            // fall through cleanly to client OCR
+          }
+        } else if (clusters.length > 0 && openaiKey) {
+          try {
+            const content: Array<Record<string, unknown>> = [
+              {
+                type: 'text',
+                text:
+                  'Transcribe any handwritten words or short labels in each labeled whiteboard crop. ' +
+                  'Return strict JSON `{ "results": [{ "id": string, "text": string }] }`, with "" for plain scribbles.',
+              },
+            ];
+            for (const cl of clusters) {
+              content.push({ type: 'text', text: `Cluster ID: ${cl.id}` });
+              content.push({ type: 'image_url', image_url: { url: cl.imageDataUrl } });
+            }
+
+            const resp = await fetch('https://api.openai.com/v1/chat/completions', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${openaiKey}`,
+              },
+              body: JSON.stringify({
+                model: 'gpt-4o-mini',
+                response_format: { type: 'json_object' },
+                messages: [{ role: 'user', content }],
+              }),
+              signal: AbortSignal.timeout(7000),
+            });
+            if (resp.ok) {
+              const data = (await resp.json()) as {
+                choices?: Array<{ message?: { content?: string } }>;
+              };
+              const text = data.choices?.[0]?.message?.content;
+              if (text) {
+                const parsed = JSON.parse(text) as { results?: Array<{ id?: string; text?: string }> };
+                if (Array.isArray(parsed.results)) {
+                  ocrResult = {
+                    usedLlm: true,
+                    results: parsed.results
+                      .filter((r): r is { id: string; text: string } => typeof r.id === 'string' && typeof r.text === 'string')
+                      .map((r) => ({ id: r.id, text: r.text.trim() })),
+                  };
+                }
+              }
+            }
+          } catch {
+            // fall through cleanly to client OCR
+          }
+        }
+
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(ocrResult));
+        return;
+      }
+
       if (reqUrl.pathname === '/api/summarize' && req.method === 'POST') {
         let payload: unknown = {};
         try {

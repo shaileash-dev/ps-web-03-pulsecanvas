@@ -154,7 +154,9 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
 
         <div className="summary-body">
           {loading && !summary ? (
-            <div className="summary-loading">Analyzing layout boxes, sticky notes, and connector flows...</div>
+            <div className="summary-loading">
+              Analyzing layout boxes, sticky notes, handwritten pen strokes, and connector flows...
+            </div>
           ) : summary ? (
             <>
               <div className="summary-hero">
@@ -165,8 +167,36 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
                   <span className="summary-stat">{summary.stats.stickies} Sticky Notes</span>
                   <span className="summary-stat">{summary.stats.shapes} Shapes</span>
                   <span className="summary-stat">{summary.stats.connectors} Connectors</span>
+                  {summary.stats.penStrokes > 0 && (
+                    <span className="summary-stat">
+                      {summary.stats.penNotes} Ink Notes ({summary.stats.penStrokes} strokes)
+                    </span>
+                  )}
                 </div>
               </div>
+
+              {summary.handwrittenNotes.length > 0 && (
+                <div className="summary-block">
+                  <div className="summary-block-title">Handwritten Pen Recognition</div>
+                  <ul className="summary-list">
+                    {summary.handwrittenNotes.map((hn) => (
+                      <li key={hn.id}>
+                        <span className="summary-type-pill">
+                          {hn.source === 'vision-llm'
+                            ? 'Vision AI'
+                            : hn.source === 'ocr-local'
+                              ? 'OCR'
+                              : 'Sketch'}
+                        </span>
+                        <span>
+                          {hn.text}
+                          {hn.frameTitle ? ` (${hn.frameTitle})` : ''}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               {summary.sections.length > 0 && (
                 <div className="summary-block">

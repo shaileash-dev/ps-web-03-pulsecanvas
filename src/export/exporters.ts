@@ -110,9 +110,19 @@ export function formatPlainTextReport(summary: BoardSummary, roomName: string): 
     summary.headline,
     summary.overview,
     ``,
-    `Stats: ${summary.stats.frames} Layout Boxes | ${summary.stats.stickies} Sticky Notes | ${summary.stats.shapes} Shapes | ${summary.stats.connectors} Connectors`,
+    `Stats: ${summary.stats.frames} Layout Boxes | ${summary.stats.stickies} Sticky Notes | ${summary.stats.shapes} Shapes | ${summary.stats.connectors} Connectors` +
+      (summary.stats.penStrokes > 0 ? ` | ${summary.stats.penNotes} Ink Notes (${summary.stats.penStrokes} strokes)` : ''),
     ``,
   ];
+
+  if (summary.handwrittenNotes.length > 0) {
+    lines.push(`HANDWRITTEN PEN RECOGNITION`);
+    lines.push(`---------------------------`);
+    for (const hn of summary.handwrittenNotes) {
+      lines.push(`  - [${hn.source}] ${hn.text}${hn.frameTitle ? ` (in ${hn.frameTitle})` : ''}`);
+    }
+    lines.push(``);
+  }
 
   if (summary.sections.length > 0) {
     lines.push(`LAYOUT BOX BREAKDOWN`);
@@ -176,6 +186,7 @@ export function buildExportJsonPayload(
         contributors: summary.contributors,
         sections: summary.sections,
         ungrouped: summary.ungrouped,
+        handwrittenNotes: summary.handwrittenNotes,
         flows: summary.flows,
         actionItems: summary.actionItems,
       },
@@ -209,6 +220,21 @@ export function buildPrintableReportHtml(
       </div>`
     )
     .join('');
+
+  const handwrittenHtml =
+    summary.handwrittenNotes.length > 0
+      ? `<div class="block">
+          <h2>Handwritten Pen Recognition</h2>
+          <ul>${summary.handwrittenNotes
+            .map(
+              (hn) =>
+                `<li><span class="tag">${escapeHtml(hn.source)}</span> ${escapeHtml(hn.text)}${
+                  hn.frameTitle ? ` <em>(${escapeHtml(hn.frameTitle)})</em>` : ''
+                }</li>`
+            )
+            .join('')}</ul>
+        </div>`
+      : '';
 
   const ungroupedHtml =
     summary.ungrouped.length > 0
@@ -355,6 +381,11 @@ export function buildPrintableReportHtml(
       <span class="stat">${summary.stats.stickies} Sticky Notes</span>
       <span class="stat">${summary.stats.shapes} Shapes</span>
       <span class="stat">${summary.stats.connectors} Connectors</span>
+      ${
+        summary.stats.penStrokes > 0
+          ? `<span class="stat">${summary.stats.penNotes} Ink Notes (${summary.stats.penStrokes} strokes)</span>`
+          : ''
+      }
     </div>
   </div>
 
@@ -365,6 +396,7 @@ export function buildPrintableReportHtml(
       ? `<div class="block"><h2>Layout Box Breakdown</h2><div class="grid">${sectionsHtml}</div></div>`
       : ''
   }
+  ${handwrittenHtml}
   ${ungroupedHtml}
   ${flowsHtml}
   ${actionsHtml}
