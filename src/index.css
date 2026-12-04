@@ -818,6 +818,59 @@ body,
   border-color: rgba(56, 189, 248, 0.5);
 }
 
+.summary-export-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  background: rgba(15, 23, 42, 0.75);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.summary-export-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #94a3b8;
+  margin-right: 2px;
+}
+
+.export-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: #1e293b;
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.export-pill:hover:not(:disabled) {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: #273549;
+}
+
+.export-pill:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.export-pill-pdf {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #7dd3fc;
+}
+
 .summary-body {
   padding: 18px;
   overflow-y: auto;

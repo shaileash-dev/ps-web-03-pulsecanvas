@@ -216,6 +216,8 @@ export const App: React.FC = () => {
           open={summaryOpen}
           loading={summaryLoading}
           summary={summaryData}
+          items={items}
+          roomName={roomName}
           preferredLang={preferredLang}
           onRefresh={() => void handleGenerateSummary()}
           onClose={() => setSummaryOpen(false)}

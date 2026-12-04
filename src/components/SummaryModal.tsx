@@ -1,12 +1,33 @@
 import React, { useState } from 'react';
-import { Check, Copy, RefreshCw, Sparkles, X } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Download,
+  FileCode2,
+  FileText,
+  Image as ImageIcon,
+  Printer,
+  RefreshCw,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { BoardSummary } from '../ai/summarizer';
+import { CanvasItemSnapshot } from '../crdt/docSchema';
+import {
+  exportBoardJson,
+  exportBoardPng,
+  exportSummaryMarkdown,
+  exportSummaryPdf,
+  exportSummaryText,
+} from '../export/exporters';
 import { getLanguageShort } from '../i18n/translator';
 
 interface SummaryModalProps {
   open: boolean;
   loading: boolean;
   summary: BoardSummary | null;
+  items: CanvasItemSnapshot[];
+  roomName: string;
   preferredLang: string;
   onRefresh: () => void;
   onClose: () => void;
@@ -16,6 +37,8 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
   open,
   loading,
   summary,
+  items,
+  roomName,
   preferredLang,
   onRefresh,
   onClose,
@@ -74,6 +97,60 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
             </button>
           </div>
         </div>
+
+        {summary && (
+          <div className="summary-export-bar">
+            <span className="summary-export-label">
+              <Download size={13} /> Export:
+            </span>
+            <button
+              type="button"
+              className="export-pill export-pill-pdf"
+              onClick={() => exportSummaryPdf(summary, items, roomName, preferredLang)}
+              title="Print / Save formatted report + board snapshot as PDF"
+            >
+              <Printer size={13} />
+              <span>PDF</span>
+            </button>
+            <button
+              type="button"
+              className="export-pill"
+              onClick={() => exportSummaryMarkdown(summary, roomName)}
+              title="Download summary as Markdown (.md)"
+            >
+              <FileText size={13} />
+              <span>Markdown (.md)</span>
+            </button>
+            <button
+              type="button"
+              className="export-pill"
+              onClick={() => exportBoardJson(summary, items, roomName)}
+              title="Download full summary + canvas items as JSON"
+            >
+              <FileCode2 size={13} />
+              <span>JSON</span>
+            </button>
+            <button
+              type="button"
+              className="export-pill"
+              onClick={() => exportSummaryText(summary, roomName)}
+              title="Download plain text report (.txt)"
+            >
+              <FileText size={13} />
+              <span>TXT</span>
+            </button>
+            <button
+              type="button"
+              className="export-pill"
+              onClick={() => exportBoardPng(items, roomName, preferredLang)}
+              disabled={items.length === 0}
+              title="Download full-board canvas snapshot (.png)"
+            >
+              <ImageIcon size={13} />
+              <span>Board PNG</span>
+            </button>
+          </div>
+        )}
 
         <div className="summary-body">
           {loading && !summary ? (
