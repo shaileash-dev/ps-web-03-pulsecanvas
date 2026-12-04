@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Check,
   Copy,
+  DoorOpen,
   GitBranch,
   Kanban,
   Languages,
@@ -34,6 +35,7 @@ interface TopBarProps {
   onUndo: () => void;
   onRedo: () => void;
   onOpenSummary: () => void;
+  onReturnToLobby: () => void;
   workspaceMode: WorkspaceMode;
   onWorkspaceModeChange: (mode: WorkspaceMode) => void;
 }
@@ -59,6 +61,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onUndo,
   onRedo,
   onOpenSummary,
+  onReturnToLobby,
   workspaceMode,
   onWorkspaceModeChange,
 }) => {
@@ -99,6 +102,16 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span className="room-label">Room:</span>
           <span className="room-name">{roomName}</span>
           {copied ? <Check size={14} className="text-emerald" /> : <Copy size={14} />}
+        </button>
+
+        <button
+          type="button"
+          className="pill-btn"
+          onClick={onReturnToLobby}
+          title="Return to Lobby to create or join another room"
+        >
+          <DoorOpen size={14} />
+          <span>Lobby</span>
         </button>
 
         <div className="undo-group">

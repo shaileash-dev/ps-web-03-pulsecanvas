@@ -1,6 +1,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import * as Y from 'yjs';
 import * as syncProtocol from 'y-protocols/sync';
@@ -28,7 +29,21 @@ interface RoomState {
   awareness: awarenessProtocol.Awareness;
   conns: Map<WebSocket, Set<number>>;
   members: Map<WebSocket, PresenceMember>;
+  passwordHash: string | null;
+  createdAt: number;
   saveTimer: NodeJS.Timeout | null;
+}
+
+interface RoomMetaFile {
+  name: string;
+  passwordHash: string | null;
+  createdAt: number;
+}
+
+function hashPassword(password: string): string | null {
+  const trimmed = password.trim();
+  if (!trimmed) return null;
+  return crypto.createHash('sha256').update(trimmed).digest('hex');
 }
 
 function getUniqueMembers(room: RoomState): PresenceMember[] {
@@ -126,6 +141,65 @@ function getRoomSnapshotPath(roomName: string): string {
   return path.join(DATA_DIR, `${sanitizeRoomName(roomName)}.bin`);
 }
 
+function getRoomMetaPath(roomName: string): string {
+  return path.join(DATA_DIR, `${sanitizeRoomName(roomName)}.meta.json`);
+}
+
+function readRoomMeta(roomName: string): RoomMetaFile | null {
+  const metaPath = getRoomMetaPath(roomName);
+  if (!fs.existsSync(metaPath)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(metaPath, 'utf8')) as RoomMetaFile;
+  } catch {
+    return null;
+  }
+}
+
+function writeRoomMeta(meta: RoomMetaFile): void {
+  ensureDataDir();
+  fs.writeFileSync(getRoomMetaPath(meta.name), JSON.stringify(meta, null, 2));
+}
+
+function roomExists(roomName: string): boolean {
+  const key = sanitizeRoomName(roomName);
+  return (
+    rooms.has(key) ||
+    fs.existsSync(getRoomSnapshotPath(key)) ||
+    fs.existsSync(getRoomMetaPath(key))
+  );
+}
+
+function listLobbyRooms(): Array<{
+  name: string;
+  members: number;
+  locked: boolean;
+  itemsCount: number;
+}> {
+  const names = new Set<string>(rooms.keys());
+  if (fs.existsSync(DATA_DIR)) {
+    for (const file of fs.readdirSync(DATA_DIR)) {
+      if (file.endsWith('.bin')) {
+        names.add(file.slice(0, -4));
+      } else if (file.endsWith('.meta.json')) {
+        names.add(file.slice(0, -10));
+      }
+    }
+  }
+
+  const list: Array<{ name: string; members: number; locked: boolean; itemsCount: number }> = [];
+  for (const name of names) {
+    const active = rooms.get(name);
+    const meta = active ? null : readRoomMeta(name);
+    const locked = active ? Boolean(active.passwordHash) : Boolean(meta?.passwordHash);
+    const members = active ? getUniqueMembers(active).length : 0;
+    const itemsCount = active ? active.doc.getMap('items').size : 0;
+    list.push({ name, members, locked, itemsCount });
+  }
+
+  list.sort((a, b) => b.members - a.members || a.name.localeCompare(b.name));
+  return list;
+}
+
 function scheduleSave(room: RoomState): void {
   if (room.saveTimer) {
     clearTimeout(room.saveTimer);
@@ -175,12 +249,15 @@ function getOrCreateRoom(roomName: string): RoomState {
   const awareness = new awarenessProtocol.Awareness(doc);
   awareness.setLocalState(null);
 
+  const meta = readRoomMeta(key);
   const room: RoomState = {
     name: key,
     doc,
     awareness,
     conns: new Map(),
     members: new Map(),
+    passwordHash: meta?.passwordHash ?? null,
+    createdAt: meta?.createdAt ?? Date.now(),
     saveTimer: null,
   };
 
@@ -313,6 +390,101 @@ const server = http.createServer((req, res) => {
       }
 
       const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+
+      if (reqUrl.pathname === '/api/rooms' && req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ rooms: listLobbyRooms() }));
+        return;
+      }
+
+      if (reqUrl.pathname === '/api/rooms/auth' && req.method === 'POST') {
+        let body: { mode?: string; room?: string; password?: string } = {};
+        try {
+          const chunks: Buffer[] = [];
+          for await (const chunk of req) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          }
+          body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as typeof body;
+        } catch {
+          // ignore
+        }
+
+        const rawRoom = (body.room || '').trim();
+        if (!rawRoom) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'Please enter a room name.' }));
+          return;
+        }
+
+        const key = sanitizeRoomName(rawRoom);
+        const mode = body.mode === 'join' ? 'join' : 'create';
+        const password = typeof body.password === 'string' ? body.password : '';
+        const providedHash = hashPassword(password);
+
+        if (mode === 'create') {
+          if (roomExists(key)) {
+            const existing = getOrCreateRoom(key);
+            if (existing.passwordHash || getUniqueMembers(existing).length > 0) {
+              res.writeHead(409, { 'Content-Type': 'application/json' });
+              res.end(
+                JSON.stringify({
+                  ok: false,
+                  error: `Room "${key}" already exists. Switch to Join Room or pick a different name.`,
+                })
+              );
+              return;
+            }
+          }
+          const room = getOrCreateRoom(key);
+          room.passwordHash = providedHash;
+          room.createdAt = Date.now();
+          writeRoomMeta({
+            name: key,
+            passwordHash: providedHash,
+            createdAt: room.createdAt,
+          });
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              ok: true,
+              room: key,
+              locked: Boolean(providedHash),
+              token: providedHash || '',
+            })
+          );
+          return;
+        }
+
+        // Join mode
+        if (!roomExists(key)) {
+          res.writeHead(404, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error: `Room "${key}" does not exist yet. Switch to Create Room to start it.`,
+            })
+          );
+          return;
+        }
+
+        const room = getOrCreateRoom(key);
+        if (room.passwordHash && providedHash !== room.passwordHash) {
+          res.writeHead(401, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'Incorrect room password.' }));
+          return;
+        }
+
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            room: key,
+            locked: Boolean(room.passwordHash),
+            token: room.passwordHash || '',
+          })
+        );
+        return;
+      }
 
       if (reqUrl.pathname === '/api/translate') {
         let text = reqUrl.searchParams.get('text') || '';
@@ -515,8 +687,13 @@ wss.on('connection', (ws, req) => {
     const pathname = reqUrl.pathname.replace(/^\/ws\/?/, '').replace(/^\/+/, '');
     roomParam = pathname || 'mobile-app-sprint';
   }
+  const authToken = reqUrl.searchParams.get('token') || '';
 
   const room = getOrCreateRoom(roomParam);
+  if (room.passwordHash && authToken !== room.passwordHash) {
+    ws.close(4001, 'Unauthorized room password');
+    return;
+  }
   room.conns.set(ws, new Set());
 
   // Send SyncStep1 so client replies with missing updates and requests ours

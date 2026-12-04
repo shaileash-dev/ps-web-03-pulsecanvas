@@ -3,6 +3,7 @@ import { CanvasEngine } from './canvas/CanvasEngine';
 import { RenderStats, ToolType, Viewport, WorkspaceMode } from './canvas/types';
 import { Inspector } from './components/Inspector';
 import { JudgePanel } from './components/JudgePanel';
+import { EnteredRoomSession, LobbyPage } from './components/LobbyPage';
 import { SummaryModal } from './components/SummaryModal';
 import { Toolbar } from './components/Toolbar';
 import { TopBar } from './components/TopBar';
@@ -11,23 +12,37 @@ import { MindMapView } from './views/MindMapView';
 import { TableView } from './views/TableView';
 import { BoardSummary, summarizeCreativeSpace } from './ai/summarizer';
 import { CanvasItemSnapshot } from './crdt/docSchema';
-import { PeerAwarenessState, StudioStore } from './crdt/studioStore';
+import { generateUserProfile, PeerAwarenessState, StudioStore } from './crdt/studioStore';
 import { SyncStatusSnapshot } from './crdt/syncProvider';
 import { UndoState } from './crdt/undoManager';
 
-function getRoomFromUrl(): string {
-  if (typeof window === 'undefined') return 'mobile-app-sprint';
-  const params = new URLSearchParams(window.location.search);
-  const room = params.get('room');
-  if (room && room.trim()) return room.trim();
-  const nextUrl = new URL(window.location.href);
-  nextUrl.searchParams.set('room', 'mobile-app-sprint');
-  window.history.replaceState({}, '', nextUrl.toString());
-  return 'mobile-app-sprint';
+const SESSION_KEY = 'pulsecanvas_active_session';
+
+function getInitialUrlRoom(): string {
+  if (typeof window === 'undefined') return '';
+  return new URLSearchParams(window.location.search).get('room')?.trim() || '';
+}
+
+function loadSavedSession(urlRoom: string): EnteredRoomSession | null {
+  if (typeof sessionStorage === 'undefined') return null;
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as EnteredRoomSession;
+    if (!parsed.roomName) return null;
+    if (urlRoom && parsed.roomName !== urlRoom) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
 }
 
 export const App: React.FC = () => {
-  const [roomName] = useState<string>(() => getRoomFromUrl());
+  const [initialUrlRoom, setInitialUrlRoom] = useState<string>(() => getInitialUrlRoom());
+  const [session, setSession] = useState<EnteredRoomSession | null>(() =>
+    loadSavedSession(getInitialUrlRoom())
+  );
+  const [defaultProfile] = useState(() => generateUserProfile());
   const [store, setStore] = useState<StudioStore | null>(null);
 
   const [userName, setUserName] = useState('');
@@ -68,7 +83,16 @@ export const App: React.FC = () => {
   const viewportRef = useRef<Viewport>({ x: 120, y: 80, zoom: 0.92 });
 
   useEffect(() => {
-    const nextStore = new StudioStore(roomName);
+    if (!session) {
+      setStore(null);
+      return;
+    }
+
+    const nextStore = new StudioStore(
+      session.roomName,
+      { ...defaultProfile, name: session.userName || defaultProfile.name },
+      session.authToken
+    );
     nextStore.setUserLanguage(preferredLang);
     setStore(nextStore);
     setUserName(nextStore.userProfile.name);
@@ -97,7 +121,7 @@ export const App: React.FC = () => {
       unsubUndo();
       nextStore.destroy();
     };
-  }, [roomName]);
+  }, [session, defaultProfile]);
 
   const selectedItems = useMemo(() => {
     const set = new Set(selectedIds);
@@ -160,9 +184,61 @@ export const App: React.FC = () => {
     }
   }, [store, syncStatus.status, preferredLang]);
 
+  const handleEnterRoom = useCallback((nextSession: EnteredRoomSession) => {
+    if (typeof sessionStorage !== 'undefined') {
+      try {
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify(nextSession));
+      } catch {
+        // ignore
+      }
+    }
+    if (typeof window !== 'undefined') {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set('room', nextSession.roomName);
+      window.history.replaceState({}, '', nextUrl.toString());
+    }
+    setSelectedIds([]);
+    setSummaryOpen(false);
+    setSummaryData(null);
+    setWorkspaceMode('canvas');
+    setSession(nextSession);
+  }, []);
+
+  const handleReturnToLobby = useCallback(() => {
+    if (typeof sessionStorage !== 'undefined') {
+      try {
+        sessionStorage.removeItem(SESSION_KEY);
+      } catch {
+        // ignore
+      }
+    }
+    if (typeof window !== 'undefined') {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.delete('room');
+      window.history.replaceState({}, '', nextUrl.toString());
+    }
+    setInitialUrlRoom('');
+    setSelectedIds([]);
+    setSummaryOpen(false);
+    setSession(null);
+  }, []);
+
+  if (!session) {
+    return (
+      <LobbyPage
+        initialRoomName={initialUrlRoom || 'mobile-app-sprint'}
+        initialUserName={defaultProfile.name}
+        hasRoomQueryParam={Boolean(initialUrlRoom)}
+        onEnterRoom={handleEnterRoom}
+      />
+    );
+  }
+
   if (!store) {
     return <div className="app-shell" />;
   }
+
+  const roomName = session.roomName;
 
   return (
     <div className="app-shell">
@@ -180,6 +256,7 @@ export const App: React.FC = () => {
         onUndo={() => store.undo()}
         onRedo={() => store.redo()}
         onOpenSummary={() => void handleGenerateSummary()}
+        onReturnToLobby={handleReturnToLobby}
         workspaceMode={workspaceMode}
         onWorkspaceModeChange={setWorkspaceMode}
       />

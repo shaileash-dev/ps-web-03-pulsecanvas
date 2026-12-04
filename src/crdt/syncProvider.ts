@@ -44,10 +44,12 @@ export class YjsWebSocketProvider {
   private presenceMembers: PresenceMember[] = [];
   private localPresence: PresenceMember | null = null;
   private wsBaseUrl: string;
+  private authToken: string;
 
-  constructor(doc: Y.Doc, roomName: string, wsBaseUrl?: string) {
+  constructor(doc: Y.Doc, roomName: string, wsBaseUrl?: string, authToken = '') {
     this.doc = doc;
     this.roomName = roomName;
+    this.authToken = authToken;
     this.awareness = new awarenessProtocol.Awareness(doc);
 
     if (wsBaseUrl) {
@@ -249,7 +251,8 @@ export class YjsWebSocketProvider {
       return;
     }
 
-    const url = `${this.wsBaseUrl.replace(/\/$/, '')}/${encodeURIComponent(this.roomName)}`;
+    const tokenQuery = this.authToken ? `?token=${encodeURIComponent(this.authToken)}` : '';
+    const url = `${this.wsBaseUrl.replace(/\/$/, '')}/${encodeURIComponent(this.roomName)}${tokenQuery}`;
     const ws = new WebSocket(url);
     ws.binaryType = 'arraybuffer';
     this.ws = ws;

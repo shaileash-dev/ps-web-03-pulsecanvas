@@ -88,15 +88,20 @@ export class StudioStore {
   private botOrigin = Symbol('demo-bot');
   private isConnected = false;
 
-  constructor(roomName: string, userProfile?: { id: string; name: string; color: string; lang?: string }) {
+  constructor(
+    roomName: string,
+    userProfile?: { id: string; name: string; color: string; lang?: string },
+    authToken = ''
+  ) {
     this.doc = new Y.Doc();
     this.userProfile = userProfile ?? generateUserProfile();
+    this.persistTabProfile();
 
     if (typeof indexedDB !== 'undefined') {
       this.indexeddb = new IndexeddbPersistence(`pulsecanvas_${roomName}`, this.doc);
     }
 
-    this.provider = new YjsWebSocketProvider(this.doc, roomName);
+    this.provider = new YjsWebSocketProvider(this.doc, roomName, undefined, authToken);
     this.undoController = new PersonalUndoController(this.doc, this.localOrigin);
 
     this.provider.awareness.setLocalState({
