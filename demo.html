@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PulseCanvas — PS-WEB-03 Live Animated Walkthrough</title>
+  <title>PulseCanvas — PS-WEB-03 Full Feature Animated Demo</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -14,19 +14,19 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 20px;
+      padding: 18px;
     }
     .shell {
       width: 100%;
-      max-width: 920px;
+      max-width: 960px;
       background: #0f172a;
-      border: 1px solid rgba(148, 163, 184, 0.2);
+      border: 1px solid rgba(148, 163, 184, 0.22);
       border-radius: 16px;
       padding: 18px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.58);
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 13px;
     }
     .header {
       display: flex;
@@ -50,7 +50,7 @@
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap: 8px;
       padding-bottom: 12px;
       border-bottom: 1px solid rgba(148, 163, 184, 0.16);
     }
@@ -65,14 +65,14 @@
       font-size: 12px;
       font-weight: 600;
       border-radius: 7px;
-      padding: 6px 11px;
+      padding: 6px 10px;
       cursor: pointer;
       border: 1px solid rgba(148, 163, 184, 0.25);
       background: #1e293b;
       color: #cbd5e1;
       transition: all 0.15s;
     }
-    button:hover { color: #f8fafc; border-color: rgba(148, 163, 184, 0.45); }
+    button:hover { color: #f8fafc; border-color: rgba(148, 163, 184, 0.48); }
     button.primary {
       background: #38bdf8;
       color: #090d16;
@@ -98,7 +98,7 @@
     canvas {
       display: block;
       width: 100%;
-      height: 390px;
+      height: 400px;
     }
     .footer {
       display: flex;
@@ -125,10 +125,10 @@
   <div class="shell">
     <div class="header">
       <div class="title-wrap">
-        <h1>PulseCanvas — PS-WEB-03 Interactive Demo</h1>
-        <p>Zero-Lag 60 FPS Multiplayer Creative Studio • Offline-First Yjs CRDT • Personal Undo</p>
+        <h1>PulseCanvas — PS-WEB-03 Interactive Feature Walkthrough</h1>
+        <p>60 FPS CRDT Canvas • Offline Merge • Personal Undo • PulseMorph • Hindi/Tamil Translation • AI Summary &amp; Export</p>
       </div>
-      <span class="step-counter" id="timerLabel">Step 1/5</span>
+      <span class="step-counter" id="timerLabel">Step 1/8</span>
     </div>
 
     <div class="controls">
@@ -153,27 +153,42 @@
         {
           short: '1. Live Sync',
           shortcut: 'Drag / C',
-          caption: 'Drag stickies or draw connectors (C) in Tab A — Tab B mirrors live cursors and bound arrows at 60 FPS.',
+          caption: 'Drag sticky notes or draw connectors (C) in Tab A — Tab B mirrors live cursors and bound arrows at 60 FPS.',
         },
         {
           short: '2. Go Offline',
           shortcut: 'Offline Toggle',
-          caption: 'Toggle Offline in both tabs, then edit the SAME sticky note & layout box independently with zero data loss.',
+          caption: 'Toggle Offline in both tabs, then edit the SAME sticky note and layout box independently with zero data loss.',
         },
         {
           short: '3. Auto Merge',
           shortcut: 'Reconnect',
-          caption: 'Click Offline again to reconnect — Yjs merges both text edits ("Priority: Auth Flow + Biometrics") and box geometry cleanly.',
+          caption: 'Reconnect to merge both character-level text edits ("Priority: Auth Flow + Biometrics") and layout geometry cleanly.',
         },
         {
           short: '4. My Undo',
           shortcut: 'Cmd/Ctrl + Z',
-          caption: 'Alice presses My Undo (Cmd+Z) — only Alice’s change reverses while Bob’s "Priority:" edit stays untouched.',
+          caption: 'Alice presses My Undo (Cmd+Z) — only Alice’s edit reverses while Bob’s "Priority:" edit stays untouched.',
         },
         {
           short: '5. 60 FPS Load',
           shortcut: '+500 Items',
-          caption: 'Click +500 Items Stress Test — SpatialGrid viewport culling keeps panning & zooming silky-smooth at 60 FPS.',
+          caption: 'Spawn 500+ items — SpatialGrid viewport culling keeps panning and zooming silky-smooth at 60 FPS.',
+        },
+        {
+          short: '6. PulseMorph',
+          shortcut: '4 Modes',
+          caption: 'Switch seamlessly between Canvas, Kanban (To Do / Doing / Done), Table, and Mind Map using the exact same live CRDT data.',
+        },
+        {
+          short: '7. Multilingual',
+          shortcut: 'HI / TA / ES',
+          caption: 'Each participant views the same board in their preferred language (e.g. Hindi on Tab A, Tamil on Tab B) without CRDT conflicts.',
+        },
+        {
+          short: '8. Overlap + AI',
+          shortcut: '+ Combine / PDF',
+          caption: 'Overlay a note across two shapes to add content to both, then generate an AI Summary and export to PDF, MD, JSON, or PNG.',
         },
       ];
 
@@ -201,12 +216,13 @@
         primary: '#38bdf8',
         success: '#10b981',
         warning: '#f59e0b',
+        purple: '#a855f7',
         alice: '#ec4899',
         bob: '#38bdf8',
         stickyFill: '#fef08a',
         stickyStroke: '#eab308',
         stickyText: '#0f172a',
-        frameFill: 'rgba(30,41,59,0.6)',
+        frameFill: 'rgba(30,41,59,0.65)',
         frameStroke: '#6366f1',
       };
 
@@ -233,7 +249,7 @@
         const s = STEPS[currentStep];
         captionEl.textContent = s.caption;
         shortcutPill.textContent = s.shortcut;
-        timerLabel.textContent = `Step ${currentStep + 1}/5`;
+        timerLabel.textContent = `Step ${currentStep + 1}/${STEPS.length}`;
         btnNodes.forEach((b, i) => {
           b.className = i === currentStep ? 'active' : '';
         });
@@ -257,6 +273,24 @@
         ctx.lineTo(x, y + rad);
         ctx.quadraticCurveTo(x, y, x + rad, y);
         ctx.closePath();
+      }
+
+      function drawPill(x, y, text, fg, bg, border) {
+        ctx.font = '700 11px Inter, system-ui, sans-serif';
+        const pw = ctx.measureText(text).width + 14;
+        roundRect(x, y, pw, 20, 99);
+        ctx.fillStyle = bg;
+        ctx.fill();
+        if (border) {
+          ctx.strokeStyle = border;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+        ctx.fillStyle = fg;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, x + pw / 2, y + 10);
+        return pw;
       }
 
       function drawCursor(x, y, color, label) {
@@ -316,6 +350,7 @@
         ctx.textAlign = 'left';
         ctx.fillText(title, x + 12, y + 16);
 
+        ctx.font = '600 12px Inter, system-ui, sans-serif';
         const pw = ctx.measureText(statusText).width + 16;
         roundRect(x + w - pw - 10, y + 6, pw, 20, 99);
         ctx.fillStyle = statusColor + '26';
@@ -337,6 +372,23 @@
         contentFn(x, y + 32, w, h - 32);
         ctx.restore();
         ctx.restore();
+      }
+
+      function wrapLines(text, maxW) {
+        const words = text.split(' ');
+        const lines = [];
+        let line = '';
+        for (const w of words) {
+          const test = line ? line + ' ' + w : w;
+          if (ctx.measureText(test).width > maxW && line) {
+            lines.push(line);
+            line = w;
+          } else {
+            line = test;
+          }
+        }
+        if (line) lines.push(line);
+        return lines;
       }
 
       function drawBoardScene(px, py, pw, ph, opts) {
@@ -362,10 +414,7 @@
         ctx.textAlign = 'left';
         ctx.fillText(opts.frameTitle, opts.frameX + 10, opts.frameY + 8);
 
-        const sx = opts.stickyX;
-        const sy = opts.stickyY;
-        const sw = 148;
-        const sh = 78;
+        const sx = opts.stickyX, sy = opts.stickyY, sw = 152, sh = 86;
         roundRect(sx, sy, sw, sh, 8);
         ctx.fillStyle = pal.stickyFill;
         ctx.fill();
@@ -375,20 +424,14 @@
 
         ctx.font = '600 12px Inter, system-ui, sans-serif';
         ctx.fillStyle = pal.stickyText;
-        const words = opts.stickyText.split(' ');
-        let line = '';
-        let ly = sy + 14;
-        for (const w of words) {
-          const test = line ? line + ' ' + w : w;
-          if (ctx.measureText(test).width > sw - 18) {
-            ctx.fillText(line, sx + 9, ly);
-            ly += 17;
-            line = w;
-          } else {
-            line = test;
-          }
+        const lines = wrapLines(opts.stickyText, sw - 18);
+        lines.slice(0, 3).forEach((ln, i) => {
+          ctx.fillText(ln, sx + 9, sy + 12 + i * 16);
+        });
+
+        if (opts.autoBadge) {
+          drawPill(sx + sw - 74, sy + sh - 23, opts.autoBadge, '#7dd3fc', 'rgba(15,23,42,0.85)', '#38bdf8');
         }
-        if (line) ctx.fillText(line, sx + 9, ly);
 
         const nx = 232, ny = 104, nw = 66, nh = 54;
         roundRect(nx, ny, nw, nh, 10);
@@ -400,7 +443,7 @@
         ctx.fillStyle = '#ffffff';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('CRDT', nx + nw / 2, ny + nh / 2);
+        ctx.fillText(opts.nodeText || 'CRDT', nx + nw / 2, ny + nh / 2);
 
         const ax1 = sx + sw, ay1 = sy + sh / 2, ax2 = nx, ay2 = ny + nh / 2;
         ctx.strokeStyle = '#38bdf8';
@@ -424,56 +467,208 @@
       }
 
       function drawStressScene(W, H, t) {
-        const pad = 12;
-        const x = pad, y = pad, w = W - pad * 2, h = H - pad * 2;
-        roundRect(x, y, w, h, 10);
-        ctx.fillStyle = pal.paneBg;
-        ctx.fill();
-        ctx.strokeStyle = pal.paneBorder;
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-
-        ctx.save();
-        roundRect(x, y, w, h, 10);
-        ctx.clip();
-
-        const panX = -easeInOut(t) * 260;
-        const panY = -Math.sin(t * Math.PI) * 50;
-        const colors = ['#fef08a', '#bae6fd', '#bbf7d0', '#fbcfe8', '#ddd6fe'];
-        ctx.save();
-        ctx.translate(x + 18 + panX, y + 50 + panY);
-        for (let r = 0; r < 11; r++) {
-          for (let c = 0; c < 18; c++) {
-            const ix = c * 58;
-            const iy = r * 40;
-            if (ix + panX < -70 || ix + panX > w + 40) continue;
-            ctx.fillStyle = colors[(r * 18 + c) % colors.length];
-            roundRect(ix, iy, 46, 28, 5);
-            ctx.fill();
+        const pad = 12, x = pad, y = pad, w = W - pad * 2, h = H - pad * 2;
+        drawPane(x, y, w, h, '508 items rendered (SpatialGrid culled)', '60 FPS • 1.4 ms', pal.success, (ix, iy, iw) => {
+          const panX = -easeInOut(t) * 260;
+          const panY = -Math.sin(t * Math.PI) * 50;
+          const colors = ['#fef08a', '#bae6fd', '#bbf7d0', '#fbcfe8', '#ddd6fe'];
+          ctx.save();
+          ctx.translate(ix + 18 + panX, iy + 20 + panY);
+          for (let r = 0; r < 11; r++) {
+            for (let c = 0; c < 18; c++) {
+              const bx = c * 58, by = r * 40;
+              if (bx + panX < -70 || bx + panX > iw + 40) continue;
+              ctx.fillStyle = colors[(r * 18 + c) % colors.length];
+              roundRect(bx, by, 46, 28, 5);
+              ctx.fill();
+            }
           }
-        }
-        ctx.restore();
+          ctx.restore();
+        });
+      }
 
-        ctx.fillStyle = pal.frameFill;
-        ctx.fillRect(x, y, w, 34);
-        ctx.font = '600 12px Inter, system-ui, sans-serif';
-        ctx.fillStyle = pal.text;
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('508 items rendered (SpatialGrid culled)', x + 12, y + 17);
+      function drawPulseMorphScene(W, H, t) {
+        const pad = 12, x = pad, y = pad, w = W - pad * 2, h = H - pad * 2;
+        const subPhase = t < 0.34 ? 0 : t < 0.68 ? 1 : 2;
+        const modeTitles = ['Kanban Mode (To Do / Doing / Done)', 'Table Mode (Live Spreadsheet)', 'Mind Map Mode (Connected Branches)'];
+        const badgeTexts = ['KANBAN', 'TABLE', 'MIND MAP'];
 
-        const fpsBadge = '60 FPS • 1.4 ms';
-        const bw = ctx.measureText(fpsBadge).width + 16;
-        roundRect(x + w - bw - 10, y + 7, bw, 20, 99);
-        ctx.fillStyle = 'rgba(16,185,129,0.2)';
-        ctx.fill();
-        ctx.strokeStyle = pal.success;
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        ctx.fillStyle = pal.success;
-        ctx.textAlign = 'center';
-        ctx.fillText(fpsBadge, x + w - bw / 2 - 10, y + 17);
-        ctx.restore();
+        drawPane(x, y, w, h, 'PulseMorph — ' + modeTitles[subPhase], badgeTexts[subPhase], pal.primary, (ix, iy, iw, ih) => {
+          const cx = ix + 18, cy = iy + 18, cw = iw - 36, ch = ih - 36;
+          if (subPhase === 0) {
+            const colW = (cw - 24) / 3;
+            const cols = [
+              { title: 'To Do', color: '#94a3b8', cards: ['Home Feed Screen'] },
+              { title: 'In Progress', color: '#fbbf24', cards: ['Biometric Login'] },
+              { title: 'Done', color: '#34d399', cards: ['Offline Queue', 'CRDT Sync'] },
+            ];
+            cols.forEach((col, i) => {
+              const kx = cx + i * (colW + 12);
+              roundRect(kx, cy, colW, ch, 8);
+              ctx.fillStyle = 'rgba(30,41,59,0.75)';
+              ctx.fill();
+              ctx.strokeStyle = '#334155';
+              ctx.stroke();
+              ctx.font = '700 12px Inter, sans-serif';
+              ctx.fillStyle = col.color;
+              ctx.textAlign = 'left';
+              ctx.textBaseline = 'top';
+              ctx.fillText(col.title, kx + 10, cy + 10);
+              col.cards.forEach((txt, ci) => {
+                roundRect(kx + 8, cy + 36 + ci * 56, colW - 16, 46, 7);
+                ctx.fillStyle = '#0f172a';
+                ctx.fill();
+                ctx.strokeStyle = col.color;
+                ctx.stroke();
+                ctx.fillStyle = '#f8fafc';
+                ctx.font = '600 12px Inter, sans-serif';
+                ctx.fillText(txt, kx + 16, cy + 52 + ci * 56);
+              });
+            });
+          } else if (subPhase === 1) {
+            roundRect(cx, cy, cw, ch, 8);
+            ctx.fillStyle = '#0f172a';
+            ctx.fill();
+            ctx.strokeStyle = '#334155';
+            ctx.stroke();
+            const rows = [
+              ['TYPE', 'TASK / TITLE', 'STATUS', 'ASSIGNEE'],
+              ['STICKY', 'Biometric Login', 'In Progress', 'Alice'],
+              ['STICKY', 'Offline Queue', 'Done', 'Bob'],
+              ['RECT', 'Home Feed Screen', 'To Do', 'Maya'],
+            ];
+            rows.forEach((r, ri) => {
+              const ry = cy + ri * 46;
+              if (ri === 0) {
+                ctx.fillStyle = '#1e293b';
+                ctx.fillRect(cx + 1, ry + 1, cw - 2, 42);
+              }
+              ctx.strokeStyle = 'rgba(148,163,184,0.16)';
+              ctx.beginPath();
+              ctx.moveTo(cx, ry + 44);
+              ctx.lineTo(cx + cw, ry + 44);
+              ctx.stroke();
+              r.forEach((cell, ci) => {
+                const cellX = cx + 14 + ci * (cw / 4);
+                ctx.font = ri === 0 ? '700 11px Inter, sans-serif' : '600 12px Inter, sans-serif';
+                ctx.fillStyle = ri === 0 ? '#94a3b8' : ci === 2 ? '#7dd3fc' : '#f1f5f9';
+                ctx.textAlign = 'left';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(cell, cellX, ry + 22);
+              });
+            });
+          } else {
+            // Mind Map branches
+            roundRect(cx + 10, cy + ch / 2 - 22, 130, 44, 10);
+            ctx.fillStyle = '#38bdf8';
+            ctx.fill();
+            ctx.fillStyle = '#090d16';
+            ctx.font = '800 13px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('Mobile Sprint', cx + 75, cy + ch / 2);
+
+            const branches = ['Auth & Onboarding', 'Offline Queue', 'Design System'];
+            branches.forEach((b, bi) => {
+              const bx = cx + 210, by = cy + 16 + bi * 86;
+              ctx.strokeStyle = '#a855f7';
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.moveTo(cx + 140, cy + ch / 2);
+              ctx.bezierCurveTo(cx + 175, cy + ch / 2, bx - 35, by + 22, bx, by + 22);
+              ctx.stroke();
+
+              roundRect(bx, by, 190, 44, 9);
+              ctx.fillStyle = '#1e293b';
+              ctx.fill();
+              ctx.strokeStyle = '#6366f1';
+              ctx.stroke();
+              ctx.fillStyle = '#f8fafc';
+              ctx.font = '600 12px Inter, sans-serif';
+              ctx.textAlign = 'left';
+              ctx.fillText(b, bx + 12, by + 22);
+            });
+          }
+        });
+      }
+
+      function drawOverlapAndAiScene(W, H, t) {
+        const pad = 12, gap = 12, pw = (W - pad * 2 - gap) / 2, ph = H - pad * 2;
+        const merged = t > 0.42;
+
+        // Left pane: Overlap Combine across 2 shapes
+        drawPane(pad, pad, pw, ph, 'Overlap Combine (+2 Shapes)', merged ? 'Combined ✓' : 'Dragging...', merged ? pal.success : pal.primary, (ix, iy, iw, ih) => {
+          const sx = ix + iw / 2;
+          const sy = iy + ih / 2;
+          const b1x = sx - 165, b1y = sy - 10, b2x = sx + 15, b2y = sy - 10;
+
+          [
+            { x: b1x, y: b1y, title: 'Frontend', added: merged },
+            { x: b2x, y: b2y, title: 'Backend', added: merged },
+          ].forEach((box) => {
+            roundRect(box.x, box.y, 145, 92, 9);
+            ctx.fillStyle = '#1e293b';
+            ctx.fill();
+            ctx.strokeStyle = merged ? pal.success : '#818cf8';
+            ctx.lineWidth = merged ? 2.5 : 1.5;
+            if (!merged && t > 0.2) ctx.setLineDash([5, 4]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            ctx.font = '700 12px Inter, sans-serif';
+            ctx.fillStyle = '#f8fafc';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(box.title, box.x + 72, box.y + (box.added ? 32 : 46));
+            if (box.added) {
+              ctx.fillStyle = '#6ee7b7';
+              ctx.fillText('+ Auth Token', box.x + 72, box.y + 58);
+            }
+          });
+
+          const dragY = sy - 95 + easeInOut(Math.min(1, t * 1.8)) * 55;
+          roundRect(sx - 68, dragY, 136, 54, 8);
+          ctx.fillStyle = pal.stickyFill;
+          ctx.fill();
+          ctx.strokeStyle = pal.stickyStroke;
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.fillStyle = pal.stickyText;
+          ctx.font = '700 12px Inter, sans-serif';
+          ctx.fillText('+ Auth Token', sx, dragY + 27);
+
+          if (t > 0.2 && !merged) {
+            drawPill(b1x, b1y - 24, '+ Combine', '#090d16', pal.success);
+            drawPill(b2x, b2y - 24, '+ Combine', '#090d16', pal.success);
+          }
+        });
+
+        // Right pane: AI Summary + Multi-Format Export
+        drawPane(pad + pw + gap, pad, pw, ph, 'AI Summary & Export', 'PDF • MD • JSON • PNG', pal.purple, (ix, iy, iw) => {
+          const cx = ix + 16, cy = iy + 18, cw = iw - 32;
+          roundRect(cx, cy, cw, 118, 10);
+          ctx.fillStyle = 'rgba(30,41,59,0.78)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(56,189,248,0.4)';
+          ctx.stroke();
+
+          ctx.font = '700 13px Inter, sans-serif';
+          ctx.fillStyle = '#f8fafc';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'top';
+          ctx.fillText('AI Creative Space Summary', cx + 14, cy + 14);
+
+          ctx.font = '500 12px Inter, sans-serif';
+          ctx.fillStyle = '#cbd5e1';
+          ctx.fillText('• 2 Layout Boxes, 4 Notes, 3 Flows', cx + 14, cy + 42);
+          ctx.fillText('• Auth Token added to Frontend & Backend', cx + 14, cy + 64);
+          ctx.fillText('• Action: Biometric Login + Offline Sync', cx + 14, cy + 86);
+
+          const exports = ['PDF', 'Markdown', 'JSON', 'PNG'];
+          exports.forEach((lbl, ei) => {
+            drawPill(cx + ei * 84, cy + 142, lbl, ei === 0 ? '#090d16' : '#e2e8f0', ei === 0 ? '#38bdf8' : '#1e293b', '#475569');
+          });
+        });
       }
 
       function render(now) {
@@ -503,6 +698,10 @@
 
         if (currentStep === 4) {
           drawStressScene(W, H, t);
+        } else if (currentStep === 5) {
+          drawPulseMorphScene(W, H, t);
+        } else if (currentStep === 7) {
+          drawOverlapAndAiScene(W, H, t);
         } else {
           const stacked = W < 540;
           const gap = 12, pad = 12;
@@ -512,12 +711,14 @@
           const bx = stacked ? pad : pad + pw + gap;
           const by = stacked ? pad + ph + gap : pad;
 
-          let aliceOpts, bobOpts, aliceStatus, bobStatus, aliceCol, bobCol;
+          let aliceOpts, bobOpts, aliceTitle = 'Tab A — Alice', bobTitle = 'Tab B — Bob';
+          let aliceStatus, bobStatus, aliceCol, bobCol;
+
           if (currentStep === 0) {
             const e = easeInOut(Math.min(1, t * 1.25));
             const sx = 24 + e * 38;
             const sy = 56 + Math.sin(e * Math.PI) * 18;
-            aliceStatus = bobStatus = 'Live Synced';
+            aliceStatus = bobStatus = '2 online';
             aliceCol = bobCol = pal.success;
             aliceOpts = {
               frameX: 14, frameY: 14, frameW: 198, frameH: 162, frameTitle: 'Mobile App',
@@ -533,12 +734,12 @@
             aliceCol = bobCol = pal.warning;
             aliceOpts = {
               frameX: 14 + e * 18, frameY: 14 + e * 10, frameW: 198, frameH: 162, frameTitle: 'Mobile App',
-              stickyX: 34, stickyY: 56, stickyText: 'Auth Flow' + addA,
+              stickyX: 30, stickyY: 54, stickyText: 'Auth Flow' + addA,
               cursor: { x: 110, y: 112, color: pal.alice, label: 'Alice' },
             };
             bobOpts = {
               frameX: 14, frameY: 14, frameW: 198 + e * 22, frameH: 162 + e * 16, frameTitle: 'Mobile App v2',
-              stickyX: 34, stickyY: 56, stickyText: addB + 'Auth Flow',
+              stickyX: 30, stickyY: 54, stickyText: addB + 'Auth Flow',
               cursor: { x: 196 + e * 20, y: 160 + e * 12, color: pal.bob, label: 'Bob' },
             };
           } else if (currentStep === 2) {
@@ -548,15 +749,15 @@
             const shared = {
               frameX: 32, frameY: 24, frameW: merged ? 220 : 198, frameH: merged ? 174 : 162,
               frameTitle: merged ? 'Mobile App v2' : 'Mobile App',
-              stickyX: 34, stickyY: 56,
+              stickyX: 30, stickyY: 54,
               stickyText: merged ? 'Priority: Auth Flow + Biometrics' : 'Auth Flow + Biometrics',
             };
             aliceOpts = shared;
             bobOpts = merged ? shared : {
               frameX: 14, frameY: 14, frameW: 220, frameH: 178, frameTitle: 'Mobile App v2',
-              stickyX: 34, stickyY: 56, stickyText: 'Priority: Auth Flow',
+              stickyX: 30, stickyY: 54, stickyText: 'Priority: Auth Flow',
             };
-          } else {
+          } else if (currentStep === 3) {
             const undone = t > 0.42;
             aliceStatus = undone ? 'My Undo ✓' : 'Live Synced';
             bobStatus = 'Live Synced';
@@ -565,17 +766,35 @@
             const shared = {
               frameX: undone ? 14 : 32, frameY: undone ? 14 : 24,
               frameW: 220, frameH: 174, frameTitle: 'Mobile App v2',
-              stickyX: 34, stickyY: 56,
+              stickyX: 30, stickyY: 54,
               stickyText: undone ? 'Priority: Auth Flow' : 'Priority: Auth Flow + Biometrics',
             };
             aliceOpts = shared;
             bobOpts = shared;
+          } else {
+            // Step 6: Multilingual Hindi & Tamil
+            aliceTitle = 'Tab A — हिन्दी (Hindi)';
+            bobTitle = 'Tab B — தமிழ் (Tamil)';
+            aliceStatus = 'Live • HI';
+            bobStatus = 'Live • TA';
+            aliceCol = pal.success;
+            bobCol = pal.success;
+            aliceOpts = {
+              frameX: 14, frameY: 14, frameW: 215, frameH: 170, frameTitle: 'मोबाइल ऐप प्लान',
+              stickyX: 30, stickyY: 54, stickyText: 'बायोमेट्रिक लॉगिन + ऑफ़लाइन सिंक',
+              autoBadge: 'AUTO • HI', nodeText: 'सिंक',
+            };
+            bobOpts = {
+              frameX: 14, frameY: 14, frameW: 215, frameH: 170, frameTitle: 'மொபைல் செயலி திட்டம்',
+              stickyX: 30, stickyY: 54, stickyText: 'பயோமெட்ரிக் உள்நுழைவு + ஆஃப்லைன்',
+              autoBadge: 'AUTO • TA', nodeText: 'ஒத்திசைவு',
+            };
           }
 
-          drawPane(ax, ay, pw, ph, 'Tab A — Alice', aliceStatus, aliceCol, (x, y, w, h) =>
+          drawPane(ax, ay, pw, ph, aliceTitle, aliceStatus, aliceCol, (x, y, w, h) =>
             drawBoardScene(x, y, w, h, aliceOpts)
           );
-          drawPane(bx, by, pw, ph, 'Tab B — Bob', bobStatus, bobCol, (x, y, w, h) =>
+          drawPane(bx, by, pw, ph, bobTitle, bobStatus, bobCol, (x, y, w, h) =>
             drawBoardScene(x, y, w, h, bobOpts)
           );
 
@@ -591,6 +810,7 @@
             ctx.fill();
           }
         }
+
         requestAnimationFrame(render);
       }
 
