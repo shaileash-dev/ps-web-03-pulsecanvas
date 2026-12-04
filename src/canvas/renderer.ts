@@ -139,6 +139,8 @@ export interface RenderParams {
   hoveredAnchor: { x: number; y: number } | null;
   overlapTargetIds: Set<string>;
   penDraft?: Array<[number, number]> | null;
+  penColor?: string;
+  penWidth?: number;
   eraserCursor?: { x: number; y: number; radius: number } | null;
   preferredLang: string;
   allowTranslateNetwork: boolean;
@@ -160,6 +162,8 @@ export function renderCanvas(params: RenderParams): void {
     hoveredAnchor,
     overlapTargetIds,
     penDraft,
+    penColor = '#38BDF8',
+    penWidth = 4,
     eraserCursor,
     preferredLang,
     allowTranslateNetwork,
@@ -530,8 +534,8 @@ export function renderCanvas(params: RenderParams): void {
   // Active freehand pen stroke preview
   if (penDraft && penDraft.length >= 2) {
     ctx.save();
-    ctx.strokeStyle = '#38BDF8';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = penColor;
+    ctx.lineWidth = penWidth;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();

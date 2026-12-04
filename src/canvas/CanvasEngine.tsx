@@ -1,11 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Layers } from 'lucide-react';
+import { HelpCircle, Layers } from 'lucide-react';
 import { AnchorSide, CanvasItemSnapshot } from '../crdt/docSchema';
 import { PeerAwarenessState, StudioStore } from '../crdt/studioStore';
 import { renderCanvas } from './renderer';
 import { SpatialGrid, getItemBounds } from './spatialIndex';
 import { ConnectorDraft, RenderStats, ResizeHandle, ToolType, Viewport } from './types';
 import { TextEditorOverlay } from '../components/TextEditorOverlay';
+
+const PEN_COLORS = ['#38BDF8', '#34D399', '#FACC15', '#FB7185', '#A78BFA', '#F8FAFC'];
+const PEN_WIDTHS = [2, 4, 7];
 
 export interface CanvasControls {
   zoomBy: (factor: number) => void;
@@ -125,6 +128,19 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
   const overlapTargetIdsRef = useRef<Set<string>>(new Set());
   const [mergeNotice, setMergeNotice] = useState<string | null>(null);
   const mergeTimerRef = useRef<number | null>(null);
+  const [penColor, setPenColor] = useState<string>('#38BDF8');
+  const [penWidth, setPenWidth] = useState<number>(4);
+  const penColorRef = useRef<string>('#38BDF8');
+  const penWidthRef = useRef<number>(4);
+  const [showShortcuts, setShowShortcuts] = useState<boolean>(false);
+
+  useEffect(() => {
+    penColorRef.current = penColor;
+  }, [penColor]);
+
+  useEffect(() => {
+    penWidthRef.current = penWidth;
+  }, [penWidth]);
 
   useEffect(() => {
     autoCombineRef.current = autoCombineOverlap;
@@ -430,6 +446,8 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
         hoveredAnchor: hoveredAnchorRef.current,
         overlapTargetIds: overlapTargetIdsRef.current,
         penDraft: drag.kind === 'pen' ? drag.points : null,
+        penColor: penColorRef.current,
+        penWidth: penWidthRef.current,
         eraserCursor: eraserCursorRef.current,
         preferredLang: preferredLangRef.current,
         allowTranslateNetwork: allowTranslateNetworkRef.current,
@@ -929,8 +947,8 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
           width: Math.round(w),
           height: Math.round(h),
           points: normalized,
-          stroke: '#38BDF8',
-          strokeWidth: 3,
+          stroke: penColorRef.current,
+          strokeWidth: penWidthRef.current,
         });
         store.stopUndoCapturing();
       }
@@ -947,7 +965,7 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
     const rect = canvas.getBoundingClientRect();
     const world = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
     const hit = spatialRef.current.hitTestPoint(world.x, world.y, 12 / viewportRef.current.zoom);
-    if (hit && hit.type !== 'connector') {
+    if (hit && hit.type !== 'connector' && hit.type !== 'pen') {
       onSelectedIdsChange([hit.id]);
       setEditingId(hit.id);
     }
@@ -1020,6 +1038,40 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
         />
       )}
 
+      {activeTool === 'pen' && (
+        <div className="pen-palette" aria-label="Pen ink color and stroke width">
+          <div className="pen-palette-colors">
+            {PEN_COLORS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                className={`pen-swatch ${penColor === c ? 'pen-swatch-active' : ''}`}
+                style={{ backgroundColor: c }}
+                onClick={() => setPenColor(c)}
+                title={`Ink ${c}`}
+              />
+            ))}
+          </div>
+          <div className="pen-palette-divider" />
+          <div className="pen-palette-widths">
+            {PEN_WIDTHS.map((w) => (
+              <button
+                key={w}
+                type="button"
+                className={`pen-width-btn ${penWidth === w ? 'pen-width-active' : ''}`}
+                onClick={() => setPenWidth(w)}
+                title={`${w}px stroke`}
+              >
+                <span
+                  className="pen-width-dot"
+                  style={{ width: w + 3, height: w + 3, backgroundColor: penColor }}
+                />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="overlap-hud">
         {mergeNotice && (
           <div className="overlap-toast">
@@ -1036,15 +1088,45 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
             </button>
           </div>
         )}
-        <button
-          type="button"
-          className={`overlap-toggle-btn ${autoCombineOverlap ? 'overlap-toggle-on' : ''}`}
-          onClick={() => setAutoCombineOverlap((v) => !v)}
-          title="When ON, overlaying a sticky note or shape onto other shapes adds its content onto them"
-        >
-          <Layers size={14} />
-          <span>Overlap Combine: {autoCombineOverlap ? 'ON' : 'OFF'}</span>
-        </button>
+        {showShortcuts && (
+          <div className="shortcuts-popover">
+            <div className="shortcuts-title">Quick Shortcuts</div>
+            <div className="shortcuts-grid">
+              <span><kbd>V</kbd> Select</span>
+              <span><kbd>H</kbd> Pan</span>
+              <span><kbd>S</kbd> Sticky</span>
+              <span><kbd>R</kbd> Card</span>
+              <span><kbd>O</kbd> Circle</span>
+              <span><kbd>F</kbd> Frame</span>
+              <span><kbd>C</kbd> Arrow</span>
+              <span><kbd>P</kbd> Pen</span>
+              <span><kbd>E</kbd> Eraser</span>
+              <span><kbd>T</kbd> Text</span>
+              <span><kbd>Space</kbd> Hold Pan</span>
+              <span><kbd>0</kbd> Reset 100%</span>
+            </div>
+          </div>
+        )}
+        <div className="overlap-hud-row">
+          <button
+            type="button"
+            className={`overlap-toggle-btn ${autoCombineOverlap ? 'overlap-toggle-on' : ''}`}
+            onClick={() => setAutoCombineOverlap((v) => !v)}
+            title="When ON, overlaying a sticky note or shape onto other shapes adds its content onto them"
+          >
+            <Layers size={14} />
+            <span>Overlap Combine: {autoCombineOverlap ? 'ON' : 'OFF'}</span>
+          </button>
+          <button
+            type="button"
+            className={`overlap-toggle-btn shortcuts-btn ${showShortcuts ? 'overlap-toggle-on' : ''}`}
+            onClick={() => setShowShortcuts((v) => !v)}
+            title="View keyboard shortcuts"
+          >
+            <HelpCircle size={14} />
+            <span>Shortcuts</span>
+          </button>
+        </div>
       </div>
     </div>
   );

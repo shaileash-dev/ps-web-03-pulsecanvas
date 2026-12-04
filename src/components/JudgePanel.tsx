@@ -27,7 +27,7 @@ export const JudgePanel: React.FC<JudgePanelProps> = ({
   onResetTemplate,
   onClearBoard,
 }) => {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
 
   const fpsColor =
     stats.fps >= 55 ? 'fps-good' : stats.fps >= 35 ? 'fps-warn' : 'fps-bad';

@@ -11,6 +11,7 @@ import { KanbanView } from './views/KanbanView';
 import { MindMapView } from './views/MindMapView';
 import { TableView } from './views/TableView';
 import { BoardSummary, summarizeCreativeSpace } from './ai/summarizer';
+import { exportBoardPng } from './export/exporters';
 import { CanvasItemSnapshot } from './crdt/docSchema';
 import { generateUserProfile, PeerAwarenessState, StudioStore } from './crdt/studioStore';
 import { SyncStatusSnapshot } from './crdt/syncProvider';
@@ -264,6 +265,7 @@ export const App: React.FC = () => {
         onUndo={() => store.undo()}
         onRedo={() => store.redo()}
         onOpenSummary={() => void handleGenerateSummary()}
+        onExportPng={() => exportBoardPng(items, roomName, preferredLang)}
         onReturnToLobby={handleReturnToLobby}
         workspaceMode={workspaceMode}
         onWorkspaceModeChange={setWorkspaceMode}

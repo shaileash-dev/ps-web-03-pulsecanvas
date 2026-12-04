@@ -3,6 +3,7 @@ import {
   Check,
   Copy,
   DoorOpen,
+  Download,
   GitBranch,
   Kanban,
   Languages,
@@ -35,6 +36,7 @@ interface TopBarProps {
   onUndo: () => void;
   onRedo: () => void;
   onOpenSummary: () => void;
+  onExportPng?: () => void;
   onReturnToLobby: () => void;
   workspaceMode: WorkspaceMode;
   onWorkspaceModeChange: (mode: WorkspaceMode) => void;
@@ -62,6 +64,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onUndo,
   onRedo,
   onOpenSummary,
+  onExportPng,
   onReturnToLobby,
   workspaceMode,
   onWorkspaceModeChange,
@@ -163,6 +166,18 @@ export const TopBar: React.FC<TopBarProps> = ({
           <Sparkles size={14} />
           <span>AI Summary</span>
         </button>
+
+        {onExportPng && (
+          <button
+            type="button"
+            className="pill-btn export-quick-btn"
+            onClick={onExportPng}
+            title="Export Full Board as High-DPI PNG"
+          >
+            <Download size={14} />
+            <span>Export</span>
+          </button>
+        )}
       </div>
 
       <div className="topbar-right">

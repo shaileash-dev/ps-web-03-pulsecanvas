@@ -48,7 +48,7 @@ export const Inspector: React.FC<InspectorProps> = ({
         </button>
       </div>
 
-      {primary.type !== 'connector' && (
+      {primary.type !== 'connector' && primary.type !== 'pen' && (
         <div className="inspector-section">
           <div className="inspector-label">Color Theme</div>
           <div className="swatch-row">
@@ -71,23 +71,44 @@ export const Inspector: React.FC<InspectorProps> = ({
         </div>
       )}
 
-      {primary.type === 'connector' && (
-        <div className="inspector-section">
-          <div className="inspector-label">Connector Stroke</div>
-          <div className="swatch-row">
-            {['#38BDF8', '#A855F7', '#2DD4BF', '#F43F5E', '#FACC15'].map((c) => (
-              <button
-                key={c}
-                className={`swatch-btn ${primary.stroke === c ? 'swatch-active' : ''}`}
-                style={{ backgroundColor: c, borderColor: '#FFFFFF' }}
-                onClick={() => applyToAll({ stroke: c })}
-              />
-            ))}
+      {(primary.type === 'connector' || primary.type === 'pen') && (
+        <>
+          <div className="inspector-section">
+            <div className="inspector-label">
+              {primary.type === 'pen' ? 'Ink Color' : 'Connector Stroke'}
+            </div>
+            <div className="swatch-row">
+              {['#38BDF8', '#34D399', '#FACC15', '#FB7185', '#A78BFA', '#F8FAFC'].map((c) => (
+                <button
+                  key={c}
+                  className={`swatch-btn ${primary.stroke === c ? 'swatch-active' : ''}`}
+                  style={{ backgroundColor: c, borderColor: '#FFFFFF' }}
+                  onClick={() => applyToAll({ stroke: c })}
+                />
+              ))}
+            </div>
           </div>
-        </div>
+
+          {primary.type === 'pen' && (
+            <div className="inspector-section">
+              <div className="inspector-label">Stroke Width ({primary.strokeWidth}px)</div>
+              <div className="size-row">
+                {[2, 4, 7].map((w) => (
+                  <button
+                    key={w}
+                    className={`size-pill ${primary.strokeWidth === w ? 'size-pill-active' : ''}`}
+                    onClick={() => applyToAll({ strokeWidth: w })}
+                  >
+                    {w}px
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
       )}
 
-      {primary.type !== 'connector' && primary.type !== 'frame' && (
+      {primary.type !== 'connector' && primary.type !== 'frame' && primary.type !== 'pen' && (
         <div className="inspector-section">
           <div className="inspector-label">Text Size ({primary.fontSize}px)</div>
           <div className="size-row">
@@ -104,7 +125,7 @@ export const Inspector: React.FC<InspectorProps> = ({
         </div>
       )}
 
-      {primary.type !== 'connector' && primary.type !== 'frame' && (
+      {primary.type !== 'connector' && primary.type !== 'frame' && primary.type !== 'pen' && (
         <>
           <div className="inspector-section">
             <div className="inspector-label">Task Status</div>
