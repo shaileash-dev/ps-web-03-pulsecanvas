@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Layers } from 'lucide-react';
 import { AnchorSide, CanvasItemSnapshot } from '../crdt/docSchema';
 import { PeerAwarenessState, StudioStore } from '../crdt/studioStore';
 import { renderCanvas } from './renderer';
@@ -99,6 +100,14 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
   const lastCursorSentRef = useRef<number>(0);
   const preferredLangRef = useRef<string>(preferredLang);
   const allowTranslateNetworkRef = useRef<boolean>(allowTranslateNetwork);
+  const [autoCombineOverlap, setAutoCombineOverlap] = useState<boolean>(true);
+  const autoCombineRef = useRef<boolean>(true);
+  const [mergeNotice, setMergeNotice] = useState<string | null>(null);
+  const mergeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    autoCombineRef.current = autoCombineOverlap;
+  }, [autoCombineOverlap]);
 
   useEffect(() => {
     preferredLangRef.current = preferredLang;
@@ -627,6 +636,37 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
 
     if (drag.kind === 'move' || drag.kind === 'resize') {
       store.stopUndoCapturing();
+      if (drag.kind === 'move' && autoCombineRef.current && drag.origPositions.length === 1) {
+        const orig = drag.origPositions[0];
+        const movedItem = spatialRef.current.getById(orig.id);
+        if (
+          movedItem &&
+          movedItem.type !== 'frame' &&
+          movedItem.type !== 'connector' &&
+          movedItem.text.trim().length > 0 &&
+          Math.hypot(movedItem.x - orig.x, movedItem.y - orig.y) > 4
+        ) {
+          const overlapped = spatialRef.current.findOverlappingShapes(movedItem);
+          if (overlapped.length > 0) {
+            const updated = store.combineOverlappedContent(
+              movedItem.id,
+              overlapped.map((o) => o.id)
+            );
+            store.stopUndoCapturing();
+            if (updated.length > 0) {
+              setMergeNotice(
+                `Added content onto ${updated.length} overlapped shape${updated.length > 1 ? 's' : ''}`
+              );
+              if (mergeTimerRef.current !== null) {
+                window.clearTimeout(mergeTimerRef.current);
+              }
+              mergeTimerRef.current = window.setTimeout(() => {
+                setMergeNotice(null);
+              }, 3600);
+            }
+          }
+        }
+      }
     } else if (drag.kind === 'marquee') {
       const minX = Math.min(drag.startWorldX, drag.curWorldX);
       const maxX = Math.max(drag.startWorldX, drag.curWorldX);
@@ -737,6 +777,33 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
           }}
         />
       )}
+
+      <div className="overlap-hud">
+        {mergeNotice && (
+          <div className="overlap-toast">
+            <span>{mergeNotice}</span>
+            <button
+              type="button"
+              className="overlap-toast-undo"
+              onClick={() => {
+                store.undo();
+                setMergeNotice(null);
+              }}
+            >
+              Undo
+            </button>
+          </div>
+        )}
+        <button
+          type="button"
+          className={`overlap-toggle-btn ${autoCombineOverlap ? 'overlap-toggle-on' : ''}`}
+          onClick={() => setAutoCombineOverlap((v) => !v)}
+          title="When ON, overlaying a sticky note or shape onto other shapes adds its content onto them"
+        >
+          <Layers size={14} />
+          <span>Overlap Combine: {autoCombineOverlap ? 'ON' : 'OFF'}</span>
+        </button>
+      </div>
     </div>
   );
 };

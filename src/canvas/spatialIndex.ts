@@ -275,4 +275,34 @@ export class SpatialGrid {
 
     return best ? { item: best.item, side: best.side, x: best.x, y: best.y } : null;
   }
+
+  findOverlappingShapes(source: CanvasItemSnapshot, minOverlapRatio = 0.12): CanvasItemSnapshot[] {
+    if (source.type === 'frame' || source.type === 'connector') return [];
+    const sourceArea = Math.max(1, source.width * source.height);
+    const candidates = this.queryRect({
+      minX: source.x,
+      minY: source.y,
+      maxX: source.x + source.width,
+      maxY: source.y + source.height,
+    });
+
+    const overlapped: CanvasItemSnapshot[] = [];
+    for (const cand of candidates) {
+      if (cand.id === source.id || cand.type === 'frame' || cand.type === 'connector') {
+        continue;
+      }
+      const ix1 = Math.max(source.x, cand.x);
+      const iy1 = Math.max(source.y, cand.y);
+      const ix2 = Math.min(source.x + source.width, cand.x + cand.width);
+      const iy2 = Math.min(source.y + source.height, cand.y + cand.height);
+      if (ix2 <= ix1 || iy2 <= iy1) continue;
+
+      const interArea = (ix2 - ix1) * (iy2 - iy1);
+      const candArea = Math.max(1, cand.width * cand.height);
+      if (interArea / Math.min(sourceArea, candArea) >= minOverlapRatio) {
+        overlapped.push(cand);
+      }
+    }
+    return overlapped;
+  }
 }

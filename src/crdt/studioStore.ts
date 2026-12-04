@@ -3,6 +3,7 @@ import { IndexeddbPersistence } from 'y-indexeddb';
 import {
   CanvasItemSnapshot,
   CreateItemInput,
+  combineContentOntoTargets as combineContentInDoc,
   createItemInDoc,
   deleteItemsInDoc,
   getItemsMap,
@@ -286,6 +287,18 @@ export class StudioStore {
   deleteItems(ids: string[]): void {
     if (ids.length === 0) return;
     deleteItemsInDoc(this.doc, ids, this.localOrigin);
+  }
+
+  combineOverlappedContent(sourceId: string, targetIds: string[]): string[] {
+    const source = this.itemsCache.find((i) => i.id === sourceId);
+    if (!source || !source.text.trim()) return [];
+    return combineContentInDoc(
+      this.doc,
+      source.text,
+      targetIds,
+      this.userProfile.name,
+      this.localOrigin
+    );
   }
 
   undo(): boolean {

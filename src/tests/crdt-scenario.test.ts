@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import {
+  combineContentOntoTargets,
   createItemInDoc,
   readAllItems,
   updateItemPropsInDoc,
@@ -254,5 +255,63 @@ describe('PS-WEB-03 CRDT Offline Merge & Personal Undo', () => {
     expect(finalItem.status).toBe('done');
     expect(finalItem.priority).toBe('high');
     expect(finalItem.assignee).toBe('Bob');
+  });
+
+  it('adds overlaid content onto two overlapped shapes via SpatialGrid and supports Personal Undo', () => {
+    const doc = new Y.Doc();
+    const origin = Symbol('overlay');
+    const undo = new PersonalUndoController(doc, origin);
+
+    const shape1 = createItemInDoc(
+      doc,
+      { id: 's1', type: 'rect', x: 100, y: 100, width: 160, height: 120, text: 'Frontend', createdBy: 'Alice' },
+      origin
+    );
+    const shape2 = createItemInDoc(
+      doc,
+      { id: 's2', type: 'rect', x: 280, y: 100, width: 160, height: 120, text: 'Backend', createdBy: 'Alice' },
+      origin
+    );
+    const frameBg = createItemInDoc(
+      doc,
+      { id: 'f1', type: 'frame', x: 50, y: 50, width: 500, height: 300, title: 'System', createdBy: 'Alice' },
+      origin
+    );
+    const overlay = createItemInDoc(
+      doc,
+      { id: 'ov', type: 'sticky', x: 180, y: 110, width: 180, height: 100, text: '+ Auth Token', createdBy: 'Alice' },
+      origin
+    );
+    undo.stopCapturing();
+
+    const items = readAllItems(doc);
+    const grid = new SpatialGrid();
+    grid.rebuild(items);
+
+    const overlaySnap = items.find((i) => i.id === overlay)!;
+    const overlapped = grid.findOverlappingShapes(overlaySnap);
+    expect(overlapped.map((o) => o.id)).toEqual(expect.arrayContaining([shape1, shape2]));
+    expect(overlapped.map((o) => o.id)).not.toContain(frameBg);
+
+    const updated = combineContentOntoTargets(
+      doc,
+      overlaySnap.text,
+      overlapped.map((o) => o.id),
+      'Alice',
+      origin
+    );
+    expect(updated).toHaveLength(2);
+
+    const afterMerge = readAllItems(doc);
+    expect(afterMerge.find((i) => i.id === shape1)?.text).toBe('Frontend\n+ Auth Token');
+    expect(afterMerge.find((i) => i.id === shape2)?.text).toBe('Backend\n+ Auth Token');
+
+    // Undo reverses both target updates in one step
+    expect(undo.undo()).toBe(true);
+    const afterUndo = readAllItems(doc);
+    expect(afterUndo.find((i) => i.id === shape1)?.text).toBe('Frontend');
+    expect(afterUndo.find((i) => i.id === shape2)?.text).toBe('Backend');
+
+    undo.destroy();
   });
 });

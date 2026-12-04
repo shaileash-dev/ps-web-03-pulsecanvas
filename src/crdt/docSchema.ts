@@ -242,6 +242,49 @@ export function deleteItemsInDoc(doc: Y.Doc, ids: string[], origin: unknown): vo
   }, origin);
 }
 
+/**
+ * Combines `sourceText` onto each target shape's `Y.Text` inside one CRDT
+ * transaction so overlapping shapes receive the overlaid content cleanly and
+ * the entire merge is reversible in one step via Personal Undo.
+ */
+export function combineContentOntoTargets(
+  doc: Y.Doc,
+  sourceText: string,
+  targetIds: string[],
+  updatedBy: string,
+  origin: unknown
+): string[] {
+  const snippet = sourceText.trim();
+  if (!snippet || targetIds.length === 0) return [];
+
+  const items = getItemsMap(doc);
+  const updatedIds: string[] = [];
+
+  doc.transact(() => {
+    for (const targetId of targetIds) {
+      const yItem = items.get(targetId);
+      if (!yItem) continue;
+
+      let yText = yItem.get('text');
+      if (!(yText instanceof Y.Text)) {
+        yText = new Y.Text();
+        yItem.set('text', yText);
+      }
+
+      const existing = (yText as Y.Text).toString();
+      if (existing.includes(snippet)) continue;
+
+      const nextText = existing.trim() ? `${existing.trimEnd()}\n${snippet}` : snippet;
+      patchYText(yText as Y.Text, nextText);
+      yItem.set('updatedBy', updatedBy);
+      yItem.set('updatedAt', Date.now());
+      updatedIds.push(targetId);
+    }
+  }, origin);
+
+  return updatedIds;
+}
+
 export function readItemSnapshot(yItem: Y.Map<unknown>): CanvasItemSnapshot | null {
   const id = yItem.get('id');
   const type = yItem.get('type');
