@@ -6,6 +6,14 @@ import * as decoding from 'lib0/decoding';
 
 const MESSAGE_SYNC = 0;
 const MESSAGE_AWARENESS = 1;
+const MESSAGE_PRESENCE = 2;
+
+export interface PresenceMember {
+  id: string;
+  name: string;
+  color: string;
+  lang?: string;
+}
 
 export type ConnectionStatus = 'connected' | 'connecting' | 'offline' | 'disconnected';
 
@@ -32,6 +40,9 @@ export class YjsWebSocketProvider {
   private pendingOfflineOps = 0;
   private lastSyncedAt: number | null = null;
   private listeners = new Set<(snap: SyncStatusSnapshot) => void>();
+  private presenceListeners = new Set<(members: PresenceMember[]) => void>();
+  private presenceMembers: PresenceMember[] = [];
+  private localPresence: PresenceMember | null = null;
   private wsBaseUrl: string;
 
   constructor(doc: Y.Doc, roomName: string, wsBaseUrl?: string) {
@@ -96,7 +107,41 @@ export class YjsWebSocketProvider {
     };
   }
 
+  subscribePresence(listener: (members: PresenceMember[]) => void): () => void {
+    this.presenceListeners.add(listener);
+    listener(this.presenceMembers);
+    return () => {
+      this.presenceListeners.delete(listener);
+    };
+  }
+
+  getPresenceMembers(): PresenceMember[] {
+    return this.presenceMembers;
+  }
+
+  setLocalPresence(member: PresenceMember): void {
+    this.localPresence = member;
+    if (!this.manualOffline && this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.sendPresenceFrame(this.ws, member);
+    }
+  }
+
+  private sendPresenceFrame(ws: WebSocket, member: PresenceMember): void {
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, MESSAGE_PRESENCE);
+    encoding.writeVarString(encoder, JSON.stringify(member));
+    ws.send(encoding.toUint8Array(encoder));
+  }
+
+  private emitPresence(): void {
+    for (const listener of this.presenceListeners) {
+      listener(this.presenceMembers);
+    }
+  }
+
   private clearRemoteAwareness(): void {
+    this.presenceMembers = [];
+    this.emitPresence();
     const remoteIds: number[] = [];
     this.awareness.getStates().forEach((_state, clientId) => {
       if (clientId !== this.doc.clientID) {
@@ -231,6 +276,10 @@ export class YjsWebSocketProvider {
         ws.send(encoding.toUint8Array(awarenessEncoder));
       }
 
+      if (this.localPresence) {
+        this.sendPresenceFrame(ws, this.localPresence);
+      }
+
       this.emitStatus();
     };
 
@@ -262,6 +311,17 @@ export class YjsWebSocketProvider {
       } else if (messageType === MESSAGE_AWARENESS) {
         const update = decoding.readVarUint8Array(decoder);
         awarenessProtocol.applyAwarenessUpdate(this.awareness, update, this);
+      } else if (messageType === MESSAGE_PRESENCE) {
+        try {
+          const rawJson = decoding.readVarString(decoder);
+          const list = JSON.parse(rawJson) as PresenceMember[];
+          if (Array.isArray(list)) {
+            this.presenceMembers = list;
+            this.emitPresence();
+          }
+        } catch {
+          // ignore
+        }
       }
     };
 
@@ -334,5 +394,6 @@ export class YjsWebSocketProvider {
     }
     this.awareness.destroy();
     this.listeners.clear();
+    this.presenceListeners.clear();
   }
 }

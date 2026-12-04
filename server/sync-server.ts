@@ -13,13 +13,42 @@ const DATA_DIR = path.resolve(process.cwd(), '.data', 'rooms');
 
 const MESSAGE_SYNC = 0;
 const MESSAGE_AWARENESS = 1;
+const MESSAGE_PRESENCE = 2;
+
+interface PresenceMember {
+  id: string;
+  name: string;
+  color: string;
+  lang?: string;
+}
 
 interface RoomState {
   name: string;
   doc: Y.Doc;
   awareness: awarenessProtocol.Awareness;
   conns: Map<WebSocket, Set<number>>;
+  members: Map<WebSocket, PresenceMember>;
   saveTimer: NodeJS.Timeout | null;
+}
+
+function getUniqueMembers(room: RoomState): PresenceMember[] {
+  const byId = new Map<string, PresenceMember>();
+  for (const [ws, member] of room.members.entries()) {
+    if (ws.readyState === WebSocket.OPEN && member && member.id) {
+      byId.set(member.id, member);
+    }
+  }
+  return Array.from(byId.values());
+}
+
+function broadcastPresence(room: RoomState): void {
+  const encoder = encoding.createEncoder();
+  encoding.writeVarUint(encoder, MESSAGE_PRESENCE);
+  encoding.writeVarString(encoder, JSON.stringify(getUniqueMembers(room)));
+  const payload = encoding.toUint8Array(encoder);
+  for (const conn of room.conns.keys()) {
+    sendBinary(conn, payload);
+  }
 }
 
 const rooms = new Map<string, RoomState>();
@@ -151,6 +180,7 @@ function getOrCreateRoom(roomName: string): RoomState {
     doc,
     awareness,
     conns: new Map(),
+    members: new Map(),
     saveTimer: null,
   };
 
@@ -221,6 +251,13 @@ function handleMessage(ws: WebSocket, room: RoomState, data: Uint8Array): void {
     } else if (messageType === MESSAGE_AWARENESS) {
       const update = decoding.readVarUint8Array(decoder);
       awarenessProtocol.applyAwarenessUpdate(room.awareness, update, ws);
+    } else if (messageType === MESSAGE_PRESENCE) {
+      const rawJson = decoding.readVarString(decoder);
+      const member = JSON.parse(rawJson) as PresenceMember;
+      if (member && typeof member.id === 'string' && typeof member.name === 'string') {
+        room.members.set(ws, member);
+        broadcastPresence(room);
+      }
     }
   } catch (err) {
     console.error(`[sync-server] Error handling message in room ${room.name}:`, err);
@@ -229,10 +266,15 @@ function handleMessage(ws: WebSocket, room: RoomState, data: Uint8Array): void {
 
 function closeConnection(ws: WebSocket, room: RoomState): void {
   const controlledIds = room.conns.get(ws);
+  const hadMember = room.members.delete(ws);
   room.conns.delete(ws);
 
   if (controlledIds && controlledIds.size > 0) {
     awarenessProtocol.removeAwarenessStates(room.awareness, Array.from(controlledIds), null);
+  }
+
+  if (hadMember) {
+    broadcastPresence(room);
   }
 
   if (room.conns.size === 0) {
@@ -257,70 +299,80 @@ function closeConnection(ws: WebSocket, room: RoomState): void {
   }
 }
 
-const server = http.createServer(async (req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+const server = http.createServer((req, res) => {
+  void (async () => {
+    try {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
-  if (req.method === 'OPTIONS') {
-    res.writeHead(204);
-    res.end();
-    return;
-  }
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
 
-  const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+      const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
 
-  if (reqUrl.pathname === '/api/translate') {
-    let text = reqUrl.searchParams.get('text') || '';
-    let tl = reqUrl.searchParams.get('tl') || 'en';
+      if (reqUrl.pathname === '/api/translate') {
+        let text = reqUrl.searchParams.get('text') || '';
+        let tl = reqUrl.searchParams.get('tl') || 'en';
 
-    if (req.method === 'POST') {
-      try {
-        const chunks: Buffer[] = [];
-        for await (const chunk of req) {
-          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        if (req.method === 'POST') {
+          try {
+            const chunks: Buffer[] = [];
+            for await (const chunk of req) {
+              chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+            }
+            const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+              text?: string;
+              tl?: string;
+            };
+            if (typeof body.text === 'string') text = body.text;
+            if (typeof body.tl === 'string') tl = body.tl;
+          } catch {
+            // ignore invalid json
+          }
         }
-        const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
-          text?: string;
-          tl?: string;
-        };
-        if (typeof body.text === 'string') text = body.text;
-        if (typeof body.tl === 'string') tl = body.tl;
-      } catch {
-        // ignore invalid json
+
+        const result = await translateTextLive(text, tl);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(result));
+        return;
+      }
+
+      if (reqUrl.pathname === '/health') {
+        let totalConnections = 0;
+        const activeRooms: Record<string, { connections: number; awareness: number }> = {};
+        for (const [name, room] of rooms.entries()) {
+          totalConnections += room.conns.size;
+          activeRooms[name] = {
+            connections: room.conns.size,
+            awareness: room.awareness.getStates().size,
+          };
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            status: 'ok',
+            totalConnections,
+            rooms: activeRooms,
+            timestamp: Date.now(),
+          })
+        );
+        return;
+      }
+
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end('PulseCanvas Yjs Sync Server Running');
+    } catch (err) {
+      console.error('[sync-server] HTTP request error:', err);
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Internal server error' }));
       }
     }
-
-    const result = await translateTextLive(text, tl);
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify(result));
-    return;
-  }
-
-  if (reqUrl.pathname === '/health') {
-    let totalConnections = 0;
-    const activeRooms: Record<string, { connections: number; awareness: number }> = {};
-    for (const [name, room] of rooms.entries()) {
-      totalConnections += room.conns.size;
-      activeRooms[name] = {
-        connections: room.conns.size,
-        awareness: room.awareness.getStates().size,
-      };
-    }
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(
-      JSON.stringify({
-        status: 'ok',
-        totalConnections,
-        rooms: activeRooms,
-        timestamp: Date.now(),
-      })
-    );
-    return;
-  }
-
-  res.writeHead(200, { 'Content-Type': 'text/plain' });
-  res.end('PulseCanvas Yjs Sync Server Running');
+  })();
 });
 
 const wss = new WebSocketServer({ server });
@@ -329,14 +381,18 @@ const wss = new WebSocketServer({ server });
 const heartbeatTimer = setInterval(() => {
   for (const room of rooms.values()) {
     for (const ws of Array.from(room.conns.keys())) {
-      if (isSocketAlive.get(ws) === false) {
-        ws.terminate();
+      try {
+        if (isSocketAlive.get(ws) === false) {
+          ws.terminate();
+          closeConnection(ws, room);
+          continue;
+        }
+        isSocketAlive.set(ws, false);
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.ping();
+        }
+      } catch {
         closeConnection(ws, room);
-        continue;
-      }
-      isSocketAlive.set(ws, false);
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.ping();
       }
     }
   }
@@ -379,6 +435,12 @@ wss.on('connection', (ws, req) => {
     );
     sendBinary(ws, encoding.toUint8Array(awarenessEncoder));
   }
+
+  // Send authoritative presence list for this room
+  const presenceEncoder = encoding.createEncoder();
+  encoding.writeVarUint(presenceEncoder, MESSAGE_PRESENCE);
+  encoding.writeVarString(presenceEncoder, JSON.stringify(getUniqueMembers(room)));
+  sendBinary(ws, encoding.toUint8Array(presenceEncoder));
 
   ws.on('message', (rawData) => {
     const uint8 =

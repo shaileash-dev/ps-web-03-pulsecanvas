@@ -104,6 +104,7 @@ export class StudioStore {
       selectedIds: [],
       editingId: null,
     });
+    this.provider.setLocalPresence(this.userProfile);
 
     const itemsMap = getItemsMap(this.doc);
     itemsMap.observeDeep(() => {
@@ -114,12 +115,17 @@ export class StudioStore {
       this.emitPeers();
     });
 
+    this.provider.subscribePresence(() => {
+      this.emitPeers();
+    });
+
     this.provider.subscribeStatus((snap) => {
       const nextConnected = snap.status === 'connected';
       if (nextConnected !== this.isConnected) {
         this.isConnected = nextConnected;
         if (nextConnected) {
           this.provider.awareness.setLocalStateField('user', this.userProfile);
+          this.provider.setLocalPresence(this.userProfile);
         }
         this.emitPeers();
       }
@@ -148,20 +154,39 @@ export class StudioStore {
 
   getPeers(): PeerAwarenessState[] {
     if (!this.isConnected) return [];
-    const states = this.provider.awareness.getStates();
-    const byUserId = new Map<string, PeerAwarenessState>();
-    states.forEach((rawState, clientId) => {
+
+    // Index live awareness data (cursors, selections) by user.id
+    const awarenessByUserId = new Map<
+      string,
+      { clientId: number; cursor: { x: number; y: number } | null; selectedIds: string[]; editingId: string | null }
+    >();
+    this.provider.awareness.getStates().forEach((rawState, clientId) => {
       if (clientId === this.doc.clientID) return;
       if (!rawState || !rawState.user || !rawState.user.id) return;
-      if (rawState.user.id === this.userProfile.id) return;
-      byUserId.set(rawState.user.id, {
+      awarenessByUserId.set(rawState.user.id, {
         clientId,
-        user: rawState.user,
         cursor: rawState.cursor ?? null,
         selectedIds: Array.isArray(rawState.selectedIds) ? rawState.selectedIds : [],
         editingId: rawState.editingId ?? null,
       });
     });
+
+    // Use server-authoritative WebSocket presence list for exact online count
+    const serverMembers = this.provider.getPresenceMembers();
+    const byUserId = new Map<string, PeerAwarenessState>();
+
+    serverMembers.forEach((member, idx) => {
+      if (!member.id || member.id === this.userProfile.id) return;
+      const aw = awarenessByUserId.get(member.id);
+      byUserId.set(member.id, {
+        clientId: aw?.clientId ?? -(idx + 1),
+        user: member,
+        cursor: aw?.cursor ?? null,
+        selectedIds: aw?.selectedIds ?? [],
+        editingId: aw?.editingId ?? null,
+      });
+    });
+
     return Array.from(byUserId.values());
   }
 
@@ -199,12 +224,14 @@ export class StudioStore {
     this.userProfile = { ...this.userProfile, name };
     this.persistTabProfile();
     this.provider.awareness.setLocalStateField('user', this.userProfile);
+    this.provider.setLocalPresence(this.userProfile);
   }
 
   setUserLanguage(lang: string): void {
     this.userProfile = { ...this.userProfile, lang };
     this.persistTabProfile();
     this.provider.awareness.setLocalStateField('user', this.userProfile);
+    this.provider.setLocalPresence(this.userProfile);
   }
 
   setCursor(cursor: { x: number; y: number } | null): void {

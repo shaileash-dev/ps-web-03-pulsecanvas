@@ -45,6 +45,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onRedo,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [showMembers, setShowMembers] = useState(false);
 
   const handleCopyInvite = () => {
     const url = new URL(window.location.href);
@@ -135,35 +136,64 @@ export const TopBar: React.FC<TopBarProps> = ({
           />
         </div>
 
-        <div
-          className="peers-cluster"
-          title={
-            isConnected
-              ? `${peers.length + 1} collaborator(s) currently online in this room`
-              : 'Offline — only your local session is active'
-          }
-        >
-          <Users size={14} className="peers-icon" />
-          <span>{isConnected ? `${peers.length + 1} online` : '1 local'}</span>
-          {isConnected && peers.length > 0 && (
-            <div className="peer-avatars">
-              {peers.slice(0, 6).map((peer) => {
-                const langBadge =
-                  peer.user.lang && peer.user.lang !== 'off'
-                    ? ` (${getLanguageShort(peer.user.lang)})`
-                    : '';
-                return (
-                  <span
-                    key={peer.clientId}
-                    className="peer-avatar"
-                    style={{ backgroundColor: peer.user.color }}
-                    title={`${peer.user.name}${langBadge}`}
-                  >
-                    {peer.user.name.slice(0, 1).toUpperCase()}
-                  </span>
-                );
-              })}
-              {peers.length > 6 && <span className="peer-more">+{peers.length - 6}</span>}
+        <div className="peers-wrapper">
+          <button
+            type="button"
+            className="peers-cluster"
+            onClick={() => setShowMembers((v) => !v)}
+            title={
+              isConnected
+                ? `${peers.length + 1} collaborator(s) currently online in this room (click to view list)`
+                : 'Offline — only your local session is active'
+            }
+          >
+            <Users size={14} className="peers-icon" />
+            <span>{isConnected ? `${peers.length + 1} online` : '1 local'}</span>
+            {isConnected && peers.length > 0 && (
+              <div className="peer-avatars">
+                {peers.slice(0, 6).map((peer) => {
+                  const langBadge =
+                    peer.user.lang && peer.user.lang !== 'off'
+                      ? ` (${getLanguageShort(peer.user.lang)})`
+                      : '';
+                  return (
+                    <span
+                      key={peer.clientId}
+                      className="peer-avatar"
+                      style={{ backgroundColor: peer.user.color }}
+                      title={`${peer.user.name}${langBadge}`}
+                    >
+                      {peer.user.name.slice(0, 1).toUpperCase()}
+                    </span>
+                  );
+                })}
+                {peers.length > 6 && <span className="peer-more">+{peers.length - 6}</span>}
+              </div>
+            )}
+          </button>
+
+          {showMembers && (
+            <div className="peers-popover">
+              <div className="peers-popover-title">
+                {isConnected ? `Online in "${roomName}" (${peers.length + 1})` : 'Offline Mode (1 local)'}
+              </div>
+              <div className="peers-popover-list">
+                <div className="peers-popover-item">
+                  <span className="user-dot" style={{ backgroundColor: userColor }} />
+                  <span className="peers-popover-name">{userName} (You)</span>
+                  <span className="peers-popover-lang">{getLanguageShort(preferredLang)}</span>
+                </div>
+                {isConnected &&
+                  peers.map((peer) => (
+                    <div key={peer.clientId} className="peers-popover-item">
+                      <span className="user-dot" style={{ backgroundColor: peer.user.color }} />
+                      <span className="peers-popover-name">{peer.user.name}</span>
+                      <span className="peers-popover-lang">
+                        {getLanguageShort(peer.user.lang)}
+                      </span>
+                    </div>
+                  ))}
+              </div>
             </div>
           )}
         </div>
