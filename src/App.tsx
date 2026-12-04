@@ -26,6 +26,10 @@ export const App: React.FC = () => {
   const [store, setStore] = useState<StudioStore | null>(null);
 
   const [userName, setUserName] = useState('');
+  const [preferredLang, setPreferredLang] = useState<string>(() => {
+    if (typeof localStorage === 'undefined') return 'off';
+    return localStorage.getItem('pulsecanvas_preferred_lang') || 'off';
+  });
   const [activeTool, setActiveTool] = useState<ToolType>('select');
   const [items, setItems] = useState<CanvasItemSnapshot[]>([]);
   const [peers, setPeers] = useState<PeerAwarenessState[]>([]);
@@ -56,6 +60,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const nextStore = new StudioStore(roomName);
+    nextStore.setUserLanguage(preferredLang);
     setStore(nextStore);
     setUserName(nextStore.userProfile.name);
 
@@ -98,6 +103,21 @@ export const App: React.FC = () => {
     [store]
   );
 
+  const handlePreferredLangChange = useCallback(
+    (lang: string) => {
+      setPreferredLang(lang);
+      if (typeof localStorage !== 'undefined') {
+        try {
+          localStorage.setItem('pulsecanvas_preferred_lang', lang);
+        } catch {
+          // ignore
+        }
+      }
+      store?.setUserLanguage(lang);
+    },
+    [store]
+  );
+
   const handleToggleOffline = useCallback(() => {
     store?.setOffline(!syncStatus.manualOffline);
   }, [store, syncStatus.manualOffline]);
@@ -126,6 +146,8 @@ export const App: React.FC = () => {
         userName={userName}
         userColor={store.userProfile.color}
         onUserNameChange={handleUserNameChange}
+        preferredLang={preferredLang}
+        onPreferredLangChange={handlePreferredLangChange}
         peers={peers}
         syncStatus={syncStatus}
         onToggleOffline={handleToggleOffline}
@@ -142,6 +164,8 @@ export const App: React.FC = () => {
           selectedIds={selectedIds}
           onSelectedIdsChange={setSelectedIds}
           onStatsUpdate={setStats}
+          preferredLang={preferredLang}
+          allowTranslateNetwork={syncStatus.status === 'connected'}
           viewportRefOut={viewportRef}
           zoomDisplayCallback={setZoom}
         />

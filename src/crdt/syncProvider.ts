@@ -96,6 +96,18 @@ export class YjsWebSocketProvider {
     };
   }
 
+  private clearRemoteAwareness(): void {
+    const remoteIds: number[] = [];
+    this.awareness.getStates().forEach((_state, clientId) => {
+      if (clientId !== this.doc.clientID) {
+        remoteIds.push(clientId);
+      }
+    });
+    if (remoteIds.length > 0) {
+      awarenessProtocol.removeAwarenessStates(this.awareness, remoteIds, this);
+    }
+  }
+
   setOffline(offline: boolean): void {
     if (this.manualOffline === offline) return;
     this.manualOffline = offline;
@@ -105,12 +117,16 @@ export class YjsWebSocketProvider {
       this.clearReconnectTimer();
       if (this.ws) {
         try {
+          if (this.ws.readyState === WebSocket.OPEN) {
+            awarenessProtocol.removeAwarenessStates(this.awareness, [this.doc.clientID], 'offline');
+          }
           this.ws.close(1000, 'Simulated offline mode');
         } catch {
           // ignore
         }
         this.ws = null;
       }
+      this.clearRemoteAwareness();
       this.emitStatus();
     } else {
       this.reconnectAttempts = 0;
@@ -138,11 +154,19 @@ export class YjsWebSocketProvider {
       }
       this.ws = null;
     }
+    this.clearRemoteAwareness();
     this.emitStatus();
   };
 
   private handleBeforeUnload = (): void => {
     awarenessProtocol.removeAwarenessStates(this.awareness, [this.doc.clientID], 'unload');
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      try {
+        this.ws.close(1000, 'Tab closed');
+      } catch {
+        // ignore
+      }
+    }
   };
 
   private clearReconnectTimer(): void {
@@ -246,6 +270,7 @@ export class YjsWebSocketProvider {
         this.ws = null;
       }
       this.synced = false;
+      this.clearRemoteAwareness();
       this.emitStatus();
       this.scheduleReconnect();
     };

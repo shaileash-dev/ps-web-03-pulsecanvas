@@ -23,6 +23,64 @@ interface RoomState {
 }
 
 const rooms = new Map<string, RoomState>();
+const isSocketAlive = new WeakMap<WebSocket, boolean>();
+const translationCache = new Map<string, { translated: string; sourceLang: string }>();
+
+const SUPPORTED_LANGS = new Set([
+  'en',
+  'hi',
+  'es',
+  'fr',
+  'de',
+  'ta',
+  'te',
+  'ja',
+  'zh-CN',
+]);
+
+async function translateTextLive(
+  text: string,
+  tl: string
+): Promise<{ translated: string | null; sourceLang: string; offline?: boolean }> {
+  const trimmed = text.trim();
+  if (!trimmed || !SUPPORTED_LANGS.has(tl)) {
+    return { translated: null, sourceLang: 'auto' };
+  }
+
+  const cacheKey = `${tl}::${trimmed}`;
+  const cached = translationCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  try {
+    const apiUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(
+      tl
+    )}&dt=t&q=${encodeURIComponent(trimmed)}`;
+    const resp = await fetch(apiUrl, { signal: AbortSignal.timeout(3500) });
+    if (!resp.ok) {
+      return { translated: null, sourceLang: 'auto', offline: true };
+    }
+    const json = (await resp.json()) as unknown[];
+    const segments = Array.isArray(json[0]) ? (json[0] as unknown[][]) : [];
+    const translated = segments
+      .map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : ''))
+      .join('');
+    const sourceLang = typeof json[2] === 'string' ? json[2] : 'auto';
+
+    if (translated) {
+      if (translationCache.size > 5000) {
+        translationCache.clear();
+      }
+      const entry = { translated, sourceLang };
+      translationCache.set(cacheKey, entry);
+      return entry;
+    }
+    return { translated: null, sourceLang };
+  } catch {
+    return { translated: null, sourceLang: 'auto', offline: true };
+  }
+}
 
 function ensureDataDir(): void {
   if (!fs.existsSync(DATA_DIR)) {
@@ -178,6 +236,12 @@ function closeConnection(ws: WebSocket, room: RoomState): void {
   }
 
   if (room.conns.size === 0) {
+    // Ensure no stale awareness entries linger in an empty room
+    const leftoverIds = Array.from(room.awareness.getStates().keys());
+    if (leftoverIds.length > 0) {
+      awarenessProtocol.removeAwarenessStates(room.awareness, leftoverIds, 'room-empty');
+    }
+
     // Persist immediately when last peer leaves
     if (room.saveTimer) {
       clearTimeout(room.saveTimer);
@@ -193,14 +257,55 @@ function closeConnection(ws: WebSocket, room: RoomState): void {
   }
 }
 
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  if (req.url === '/health') {
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
+  const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+
+  if (reqUrl.pathname === '/api/translate') {
+    let text = reqUrl.searchParams.get('text') || '';
+    let tl = reqUrl.searchParams.get('tl') || 'en';
+
+    if (req.method === 'POST') {
+      try {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        }
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+          text?: string;
+          tl?: string;
+        };
+        if (typeof body.text === 'string') text = body.text;
+        if (typeof body.tl === 'string') tl = body.tl;
+      } catch {
+        // ignore invalid json
+      }
+    }
+
+    const result = await translateTextLive(text, tl);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(result));
+    return;
+  }
+
+  if (reqUrl.pathname === '/health') {
     let totalConnections = 0;
-    const activeRooms: Record<string, number> = {};
+    const activeRooms: Record<string, { connections: number; awareness: number }> = {};
     for (const [name, room] of rooms.entries()) {
       totalConnections += room.conns.size;
-      activeRooms[name] = room.conns.size;
+      activeRooms[name] = {
+        connections: room.conns.size,
+        awareness: room.awareness.getStates().size,
+      };
     }
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
@@ -220,7 +325,33 @@ const server = http.createServer((req, res) => {
 
 const wss = new WebSocketServer({ server });
 
+// Heartbeat removes dropped Wi-Fi / half-open sockets within ~5-10s so online peer counts stay accurate
+const heartbeatTimer = setInterval(() => {
+  for (const room of rooms.values()) {
+    for (const ws of Array.from(room.conns.keys())) {
+      if (isSocketAlive.get(ws) === false) {
+        ws.terminate();
+        closeConnection(ws, room);
+        continue;
+      }
+      isSocketAlive.set(ws, false);
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.ping();
+      }
+    }
+  }
+}, 5000);
+
+wss.on('close', () => {
+  clearInterval(heartbeatTimer);
+});
+
 wss.on('connection', (ws, req) => {
+  isSocketAlive.set(ws, true);
+  ws.on('pong', () => {
+    isSocketAlive.set(ws, true);
+  });
+
   const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   let roomParam = reqUrl.searchParams.get('room') || '';
   if (!roomParam) {

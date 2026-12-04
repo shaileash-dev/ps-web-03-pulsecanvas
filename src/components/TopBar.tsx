@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Check,
   Copy,
+  Languages,
   Redo2,
   Sparkles,
   Undo2,
@@ -12,12 +13,15 @@ import {
 import { PeerAwarenessState } from '../crdt/studioStore';
 import { SyncStatusSnapshot } from '../crdt/syncProvider';
 import { UndoState } from '../crdt/undoManager';
+import { getLanguageShort, LANGUAGES } from '../i18n/translator';
 
 interface TopBarProps {
   roomName: string;
   userName: string;
   userColor: string;
   onUserNameChange: (name: string) => void;
+  preferredLang: string;
+  onPreferredLangChange: (lang: string) => void;
   peers: PeerAwarenessState[];
   syncStatus: SyncStatusSnapshot;
   onToggleOffline: () => void;
@@ -31,6 +35,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   userName,
   userColor,
   onUserNameChange,
+  preferredLang,
+  onPreferredLangChange,
   peers,
   syncStatus,
   onToggleOffline,
@@ -99,6 +105,25 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       <div className="topbar-right">
+        <div
+          className="lang-chip"
+          title="Auto-translate sticky notes & shapes into your preferred language"
+        >
+          <Languages size={14} className="text-sky" />
+          <select
+            className="lang-select"
+            value={preferredLang}
+            onChange={(e) => onPreferredLangChange(e.target.value)}
+            aria-label="Preferred note language"
+          >
+            {LANGUAGES.map((lang) => (
+              <option key={lang.code} value={lang.code}>
+                {lang.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
         <div className="user-chip" title="Your display name shown to teammates">
           <span className="user-dot" style={{ backgroundColor: userColor }} />
           <input
@@ -110,22 +135,37 @@ export const TopBar: React.FC<TopBarProps> = ({
           />
         </div>
 
-        <div className="peers-cluster" title={`${peers.length + 1} collaborators in room`}>
+        <div
+          className="peers-cluster"
+          title={
+            isConnected
+              ? `${peers.length + 1} collaborator(s) currently online in this room`
+              : 'Offline — only your local session is active'
+          }
+        >
           <Users size={14} className="peers-icon" />
-          <span>{peers.length + 1}</span>
-          <div className="peer-avatars">
-            {peers.slice(0, 6).map((peer) => (
-              <span
-                key={peer.clientId}
-                className="peer-avatar"
-                style={{ backgroundColor: peer.user.color }}
-                title={peer.user.name}
-              >
-                {peer.user.name.slice(0, 1).toUpperCase()}
-              </span>
-            ))}
-            {peers.length > 6 && <span className="peer-more">+{peers.length - 6}</span>}
-          </div>
+          <span>{isConnected ? `${peers.length + 1} online` : '1 local'}</span>
+          {isConnected && peers.length > 0 && (
+            <div className="peer-avatars">
+              {peers.slice(0, 6).map((peer) => {
+                const langBadge =
+                  peer.user.lang && peer.user.lang !== 'off'
+                    ? ` (${getLanguageShort(peer.user.lang)})`
+                    : '';
+                return (
+                  <span
+                    key={peer.clientId}
+                    className="peer-avatar"
+                    style={{ backgroundColor: peer.user.color }}
+                    title={`${peer.user.name}${langBadge}`}
+                  >
+                    {peer.user.name.slice(0, 1).toUpperCase()}
+                  </span>
+                );
+              })}
+              {peers.length > 6 && <span className="peer-more">+{peers.length - 6}</span>}
+            </div>
+          )}
         </div>
 
         <button

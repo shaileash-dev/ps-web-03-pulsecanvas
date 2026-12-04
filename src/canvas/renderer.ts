@@ -1,5 +1,6 @@
 import { AnchorSide, CanvasItemSnapshot } from '../crdt/docSchema';
 import { PeerAwarenessState } from '../crdt/studioStore';
+import { getLanguageShort, translator } from '../i18n/translator';
 import { getAnchorPoint, resolveConnectorEndpoints } from './spatialIndex';
 import { ConnectorDraft, Viewport } from './types';
 
@@ -136,6 +137,8 @@ export interface RenderParams {
   connectorDraft: ConnectorDraft | null;
   marqueeRect: { x: number; y: number; width: number; height: number } | null;
   hoveredAnchor: { x: number; y: number } | null;
+  preferredLang: string;
+  allowTranslateNetwork: boolean;
 }
 
 export function renderCanvas(params: RenderParams): void {
@@ -152,6 +155,8 @@ export function renderCanvas(params: RenderParams): void {
     connectorDraft,
     marqueeRect,
     hoveredAnchor,
+    preferredLang,
+    allowTranslateNetwork,
   } = params;
 
   // Clear background
@@ -235,12 +240,17 @@ export function renderCanvas(params: RenderParams): void {
 
       if (highDetail && editingId !== item.id) {
         // Title pill at top-left of layout box
+        const titleView = translator.getDisplayText(
+          item.title || 'Layout Box',
+          preferredLang,
+          allowTranslateNetwork
+        );
         const titleFont = '600 13px Inter, -apple-system, BlinkMacSystemFont, sans-serif';
         ctx.font = titleFont;
         ctx.fillStyle = '#CBD5E1';
         ctx.textBaseline = 'top';
         ctx.textAlign = 'left';
-        ctx.fillText(item.title || 'Layout Box', item.x + 12, item.y + 10, Math.max(40, item.width - 24));
+        ctx.fillText(titleView.text, item.x + 12, item.y + 10, Math.max(40, item.width - 24));
       }
     } else if (item.type === 'sticky') {
       if (drawShadows) {
@@ -261,19 +271,34 @@ export function renderCanvas(params: RenderParams): void {
       ctx.stroke();
 
       if (highDetail && editingId !== item.id && item.text) {
+        const view = translator.getDisplayText(item.text, preferredLang, allowTranslateNetwork);
         const font = `500 ${item.fontSize}px Inter, -apple-system, BlinkMacSystemFont, sans-serif`;
-        const lines = getWrappedLines(ctx, item.text, item.width - 24, font);
+        const lines = getWrappedLines(ctx, view.text, item.width - 24, font);
         ctx.font = font;
         ctx.fillStyle = isLightColor(item.fill) ? '#0F172A' : '#F8FAFC';
         ctx.textBaseline = 'top';
         ctx.textAlign = 'left';
         const lineHeight = item.fontSize * 1.35;
         let ty = item.y + 18;
-        const maxBottom = item.y + item.height - 12;
+        const maxBottom = item.y + item.height - (view.translated ? 24 : 12);
         for (const line of lines) {
           if (ty + lineHeight > maxBottom) break;
           ctx.fillText(line, item.x + 12, ty);
           ty += lineHeight;
+        }
+        if (view.translated) {
+          const badge = `AUTO • ${getLanguageShort(preferredLang)}`;
+          ctx.font = '700 10px Inter, sans-serif';
+          const bw = ctx.measureText(badge).width + 10;
+          const bx = item.x + item.width - bw - 8;
+          const by = item.y + item.height - 22;
+          drawRoundedRectPath(ctx, bx, by, bw, 16, 4);
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+          ctx.fill();
+          ctx.fillStyle = '#7DD3FC';
+          ctx.textBaseline = 'middle';
+          ctx.textAlign = 'center';
+          ctx.fillText(badge, bx + bw / 2, by + 8);
         }
       }
     } else if (item.type === 'rect') {
@@ -290,8 +315,9 @@ export function renderCanvas(params: RenderParams): void {
       ctx.stroke();
 
       if (highDetail && editingId !== item.id && item.text) {
+        const view = translator.getDisplayText(item.text, preferredLang, allowTranslateNetwork);
         const font = `500 ${item.fontSize}px Inter, -apple-system, BlinkMacSystemFont, sans-serif`;
-        const lines = getWrappedLines(ctx, item.text, item.width - 24, font);
+        const lines = getWrappedLines(ctx, view.text, item.width - 24, font);
         ctx.font = font;
         ctx.fillStyle = isLightColor(item.fill) ? '#0F172A' : '#F8FAFC';
         ctx.textBaseline = 'middle';
@@ -317,8 +343,9 @@ export function renderCanvas(params: RenderParams): void {
       ctx.stroke();
 
       if (highDetail && editingId !== item.id && item.text) {
+        const view = translator.getDisplayText(item.text, preferredLang, allowTranslateNetwork);
         const font = `600 ${item.fontSize}px Inter, -apple-system, BlinkMacSystemFont, sans-serif`;
-        const lines = getWrappedLines(ctx, item.text, item.width * 0.72, font);
+        const lines = getWrappedLines(ctx, view.text, item.width * 0.72, font);
         ctx.font = font;
         ctx.fillStyle = isLightColor(item.fill) ? '#0F172A' : '#F8FAFC';
         ctx.textBaseline = 'middle';
@@ -338,9 +365,10 @@ export function renderCanvas(params: RenderParams): void {
         ctx.setLineDash([]);
       }
       if (highDetail && editingId !== item.id) {
+        const rawText = item.text || 'Text';
+        const view = translator.getDisplayText(rawText, preferredLang, allowTranslateNetwork);
         const font = `600 ${item.fontSize}px Inter, -apple-system, BlinkMacSystemFont, sans-serif`;
-        const displayText = item.text || 'Text';
-        const lines = getWrappedLines(ctx, displayText, item.width - 12, font);
+        const lines = getWrappedLines(ctx, view.text, item.width - 12, font);
         ctx.font = font;
         ctx.fillStyle = item.stroke || '#F8FAFC';
         ctx.textBaseline = 'top';
@@ -457,15 +485,20 @@ export function renderCanvas(params: RenderParams): void {
     ctx.stroke();
 
     // Name pill
+    const langTag =
+      peer.user.lang && peer.user.lang !== 'off'
+        ? ` • ${getLanguageShort(peer.user.lang)}`
+        : '';
+    const cursorLabel = `${peer.user.name}${langTag}`;
     ctx.font = '600 11px Inter, -apple-system, sans-serif';
-    const labelW = ctx.measureText(peer.user.name).width + 12;
+    const labelW = ctx.measureText(cursorLabel).width + 12;
     drawRoundedRectPath(ctx, 14, 14, labelW, 20, 6);
     ctx.fillStyle = peer.user.color;
     ctx.fill();
     ctx.fillStyle = '#FFFFFF';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    ctx.fillText(peer.user.name, 20, 24);
+    ctx.fillText(cursorLabel, 20, 24);
 
     ctx.restore();
   }

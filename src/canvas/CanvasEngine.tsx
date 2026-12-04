@@ -13,6 +13,8 @@ interface CanvasEngineProps {
   selectedIds: string[];
   onSelectedIdsChange: (ids: string[]) => void;
   onStatsUpdate: (stats: RenderStats) => void;
+  preferredLang: string;
+  allowTranslateNetwork: boolean;
   viewportRefOut?: React.MutableRefObject<Viewport>;
   zoomDisplayCallback?: (zoom: number) => void;
 }
@@ -78,6 +80,8 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
   selectedIds,
   onSelectedIdsChange,
   onStatsUpdate,
+  preferredLang,
+  allowTranslateNetwork,
   viewportRefOut,
   zoomDisplayCallback,
 }) => {
@@ -93,6 +97,16 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
   const spaceDownRef = useRef<boolean>(false);
   const hoveredAnchorRef = useRef<{ x: number; y: number } | null>(null);
   const lastCursorSentRef = useRef<number>(0);
+  const preferredLangRef = useRef<string>(preferredLang);
+  const allowTranslateNetworkRef = useRef<boolean>(allowTranslateNetwork);
+
+  useEffect(() => {
+    preferredLangRef.current = preferredLang;
+  }, [preferredLang]);
+
+  useEffect(() => {
+    allowTranslateNetworkRef.current = allowTranslateNetwork;
+  }, [allowTranslateNetwork]);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const editingIdRef = useRef<string | null>(null);
@@ -296,6 +310,8 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
         connectorDraft: drag.kind === 'connector' ? drag.draft : null,
         marqueeRect,
         hoveredAnchor: hoveredAnchorRef.current,
+        preferredLang: preferredLangRef.current,
+        allowTranslateNetwork: allowTranslateNetworkRef.current,
       });
 
       const dt = performance.now() - t0;

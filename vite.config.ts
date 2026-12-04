@@ -14,6 +14,9 @@ export default defineConfig({
       '/health': {
         target: 'http://localhost:4444',
       },
+      '/api': {
+        target: 'http://localhost:4444',
+      },
     },
   },
 });

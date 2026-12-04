@@ -164,7 +164,8 @@ body,
   color: #7dd3fc;
 }
 
-.user-chip {
+.user-chip,
+.lang-chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -172,6 +173,21 @@ body,
   border-radius: 8px;
   background: rgba(30, 41, 59, 0.7);
   border: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.lang-select {
+  background: transparent;
+  border: none;
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 600;
+  outline: none;
+  cursor: pointer;
+}
+
+.lang-select option {
+  background: #0f172a;
+  color: #f8fafc;
 }
 
 .user-dot {

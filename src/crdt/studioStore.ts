@@ -19,6 +19,7 @@ export interface PeerAwarenessState {
     id: string;
     name: string;
     color: string;
+    lang?: string;
   };
   cursor: { x: number; y: number } | null;
   selectedIds: string[];
@@ -41,13 +42,34 @@ const USER_COLORS = [
 const ADJECTIVES = ['Swift', 'Neon', 'Pixel', 'Hyper', 'Nova', 'Crisp', 'Pulse', 'Apex', 'Solar', 'Turbo'];
 const NOUNS = ['Fox', 'Hawk', 'Lynx', 'Spark', 'Moth', 'Wren', 'Bolt', 'Kite', 'Panda', 'Otter'];
 
-export function generateUserProfile(): { id: string; name: string; color: string } {
+export function generateUserProfile(): { id: string; name: string; color: string; lang: string } {
+  if (typeof sessionStorage !== 'undefined') {
+    try {
+      const saved = sessionStorage.getItem('pulsecanvas_tab_profile');
+      if (saved) {
+        const parsed = JSON.parse(saved) as { id?: string; name?: string; color?: string; lang?: string };
+        if (parsed.id && parsed.name && parsed.color) {
+          return { id: parsed.id, name: parsed.name, color: parsed.color, lang: parsed.lang || 'off' };
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
   const idx = Math.floor(Math.random() * 1000);
   const adj = ADJECTIVES[idx % ADJECTIVES.length];
   const noun = NOUNS[(idx >> 2) % NOUNS.length];
   const color = USER_COLORS[idx % USER_COLORS.length];
   const id = `user_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-  return { id, name: `${adj} ${noun}`, color };
+  const profile = { id, name: `${adj} ${noun}`, color, lang: 'off' };
+  if (typeof sessionStorage !== 'undefined') {
+    try {
+      sessionStorage.setItem('pulsecanvas_tab_profile', JSON.stringify(profile));
+    } catch {
+      // ignore
+    }
+  }
+  return profile;
 }
 
 export class StudioStore {
@@ -56,15 +78,16 @@ export class StudioStore {
   public readonly provider: YjsWebSocketProvider;
   public readonly undoController: PersonalUndoController;
   public readonly indexeddb: IndexeddbPersistence | null = null;
-  public userProfile: { id: string; name: string; color: string };
+  public userProfile: { id: string; name: string; color: string; lang?: string };
 
   private itemsCache: CanvasItemSnapshot[] = [];
   private itemListeners = new Set<(items: CanvasItemSnapshot[]) => void>();
   private peerListeners = new Set<(peers: PeerAwarenessState[]) => void>();
   private botTimers: number[] = [];
   private botOrigin = Symbol('demo-bot');
+  private isConnected = false;
 
-  constructor(roomName: string, userProfile?: { id: string; name: string; color: string }) {
+  constructor(roomName: string, userProfile?: { id: string; name: string; color: string; lang?: string }) {
     this.doc = new Y.Doc();
     this.userProfile = userProfile ?? generateUserProfile();
 
@@ -91,6 +114,17 @@ export class StudioStore {
       this.emitPeers();
     });
 
+    this.provider.subscribeStatus((snap) => {
+      const nextConnected = snap.status === 'connected';
+      if (nextConnected !== this.isConnected) {
+        this.isConnected = nextConnected;
+        if (nextConnected) {
+          this.provider.awareness.setLocalStateField('user', this.userProfile);
+        }
+        this.emitPeers();
+      }
+    });
+
     this.refreshItems();
   }
 
@@ -113,12 +147,14 @@ export class StudioStore {
   }
 
   getPeers(): PeerAwarenessState[] {
+    if (!this.isConnected) return [];
     const states = this.provider.awareness.getStates();
-    const peers: PeerAwarenessState[] = [];
+    const byUserId = new Map<string, PeerAwarenessState>();
     states.forEach((rawState, clientId) => {
       if (clientId === this.doc.clientID) return;
-      if (!rawState || !rawState.user) return;
-      peers.push({
+      if (!rawState || !rawState.user || !rawState.user.id) return;
+      if (rawState.user.id === this.userProfile.id) return;
+      byUserId.set(rawState.user.id, {
         clientId,
         user: rawState.user,
         cursor: rawState.cursor ?? null,
@@ -126,7 +162,7 @@ export class StudioStore {
         editingId: rawState.editingId ?? null,
       });
     });
-    return peers;
+    return Array.from(byUserId.values());
   }
 
   subscribeItems(listener: (items: CanvasItemSnapshot[]) => void): () => void {
@@ -149,8 +185,25 @@ export class StudioStore {
     return this.provider.subscribeStatus(listener);
   }
 
+  private persistTabProfile(): void {
+    if (typeof sessionStorage !== 'undefined') {
+      try {
+        sessionStorage.setItem('pulsecanvas_tab_profile', JSON.stringify(this.userProfile));
+      } catch {
+        // ignore
+      }
+    }
+  }
+
   setUserName(name: string): void {
     this.userProfile = { ...this.userProfile, name };
+    this.persistTabProfile();
+    this.provider.awareness.setLocalStateField('user', this.userProfile);
+  }
+
+  setUserLanguage(lang: string): void {
+    this.userProfile = { ...this.userProfile, lang };
+    this.persistTabProfile();
     this.provider.awareness.setLocalStateField('user', this.userProfile);
   }
 
