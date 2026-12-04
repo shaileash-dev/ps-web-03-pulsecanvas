@@ -102,6 +102,7 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
   const allowTranslateNetworkRef = useRef<boolean>(allowTranslateNetwork);
   const [autoCombineOverlap, setAutoCombineOverlap] = useState<boolean>(true);
   const autoCombineRef = useRef<boolean>(true);
+  const overlapTargetIdsRef = useRef<Set<string>>(new Set());
   const [mergeNotice, setMergeNotice] = useState<string | null>(null);
   const mergeTimerRef = useRef<number | null>(null);
 
@@ -319,6 +320,7 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
         connectorDraft: drag.kind === 'connector' ? drag.draft : null,
         marqueeRect,
         hoveredAnchor: hoveredAnchorRef.current,
+        overlapTargetIds: overlapTargetIdsRef.current,
         preferredLang: preferredLangRef.current,
         allowTranslateNetwork: allowTranslateNetworkRef.current,
       });
@@ -571,6 +573,18 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
           y2: Math.round(p.y2 + dy),
         }))
       );
+
+      if (autoCombineRef.current && drag.origPositions.length === 1) {
+        const moved = spatialRef.current.getById(drag.origPositions[0].id);
+        if (moved && moved.text.trim().length > 0) {
+          const hits = spatialRef.current.findOverlappingShapes(moved);
+          overlapTargetIdsRef.current = new Set(hits.map((h) => h.id));
+        } else {
+          overlapTargetIdsRef.current = new Set();
+        }
+      } else {
+        overlapTargetIdsRef.current = new Set();
+      }
       return;
     }
 
@@ -633,6 +647,7 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
 
     const drag = dragModeRef.current;
     dragModeRef.current = { kind: 'none' };
+    overlapTargetIdsRef.current = new Set();
 
     if (drag.kind === 'move' || drag.kind === 'resize') {
       store.stopUndoCapturing();

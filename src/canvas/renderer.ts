@@ -137,6 +137,7 @@ export interface RenderParams {
   connectorDraft: ConnectorDraft | null;
   marqueeRect: { x: number; y: number; width: number; height: number } | null;
   hoveredAnchor: { x: number; y: number } | null;
+  overlapTargetIds: Set<string>;
   preferredLang: string;
   allowTranslateNetwork: boolean;
 }
@@ -155,6 +156,7 @@ export function renderCanvas(params: RenderParams): void {
     connectorDraft,
     marqueeRect,
     hoveredAnchor,
+    overlapTargetIds,
     preferredLang,
     allowTranslateNetwork,
   } = params;
@@ -397,6 +399,28 @@ export function renderCanvas(params: RenderParams): void {
           ctx.fillText(lines[i], item.x + 6, item.y + 6 + i * lineHeight);
         }
       }
+    }
+
+    // Highlight overlap combine targets live while dragging
+    if (overlapTargetIds.has(item.id)) {
+      ctx.save();
+      ctx.strokeStyle = '#10B981';
+      ctx.lineWidth = 3 / viewport.zoom;
+      ctx.setLineDash([6 / viewport.zoom, 4 / viewport.zoom]);
+      ctx.strokeRect(item.x - 4, item.y - 4, item.width + 8, item.height + 8);
+      ctx.setLineDash([]);
+
+      const badge = '+ Combine';
+      ctx.font = `700 ${11 / viewport.zoom}px Inter, sans-serif`;
+      const bw = ctx.measureText(badge).width + 10 / viewport.zoom;
+      const bh = 18 / viewport.zoom;
+      ctx.fillStyle = '#10B981';
+      ctx.fillRect(item.x - 4, item.y - bh - 6 / viewport.zoom, bw, bh);
+      ctx.fillStyle = '#090D16';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillText(badge, item.x + 1 / viewport.zoom, item.y - bh / 2 - 6 / viewport.zoom);
+      ctx.restore();
     }
 
     // Peer selection outline + tag

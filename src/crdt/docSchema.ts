@@ -272,9 +272,16 @@ export function combineContentOntoTargets(
       }
 
       const existing = (yText as Y.Text).toString();
-      if (existing.includes(snippet)) continue;
+      const existingNormalized = existing.trim();
+      if (
+        existingNormalized === snippet ||
+        existingNormalized.endsWith(`\n${snippet}`) ||
+        existingNormalized.split('\n').map((l) => l.trim()).includes(snippet)
+      ) {
+        continue;
+      }
 
-      const nextText = existing.trim() ? `${existing.trimEnd()}\n${snippet}` : snippet;
+      const nextText = existingNormalized ? `${existing.trimEnd()}\n${snippet}` : snippet;
       patchYText(yText as Y.Text, nextText);
       yItem.set('updatedBy', updatedBy);
       yItem.set('updatedAt', Date.now());

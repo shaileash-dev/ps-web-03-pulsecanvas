@@ -92,6 +92,7 @@ export function captureBoardPng(
     connectorDraft: null,
     marqueeRect: null,
     hoveredAnchor: null,
+    overlapTargetIds: new Set(),
     preferredLang,
     allowTranslateNetwork: false,
   });
