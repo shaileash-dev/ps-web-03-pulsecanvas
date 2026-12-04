@@ -11,6 +11,18 @@ import * as decoding from 'lib0/decoding';
 
 const PORT = Number(process.env.PORT || 4444);
 const DATA_DIR = path.resolve(process.cwd(), '.data', 'rooms');
+const DIST_DIR = path.resolve(process.cwd(), 'dist');
+
+const MIME_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.ico': 'image/x-icon',
+};
 
 const MESSAGE_SYNC = 0;
 const MESSAGE_AWARENESS = 1;
@@ -634,6 +646,24 @@ const server = http.createServer((req, res) => {
           })
         );
         return;
+      }
+
+      // Serve built Vite frontend (`dist/`) in production so one public URL hosts UI + API + WebSockets
+      if (fs.existsSync(DIST_DIR)) {
+        const cleanPath = reqUrl.pathname === '/' ? '/index.html' : reqUrl.pathname;
+        const candidate = path.resolve(DIST_DIR, cleanPath.replace(/^\/+/, ''));
+        if (candidate.startsWith(DIST_DIR) && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+          const ext = path.extname(candidate).toLowerCase();
+          res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+          fs.createReadStream(candidate).pipe(res);
+          return;
+        }
+        const indexHtml = path.join(DIST_DIR, 'index.html');
+        if (fs.existsSync(indexHtml)) {
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          fs.createReadStream(indexHtml).pipe(res);
+          return;
+        }
       }
 
       res.writeHead(200, { 'Content-Type': 'text/plain' });
