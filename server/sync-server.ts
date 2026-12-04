@@ -341,6 +341,107 @@ const server = http.createServer((req, res) => {
         return;
       }
 
+      if (reqUrl.pathname === '/api/summarize' && req.method === 'POST') {
+        let payload: unknown = {};
+        try {
+          const chunks: Buffer[] = [];
+          for await (const chunk of req) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          }
+          payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        } catch {
+          // ignore
+        }
+
+        const geminiKey = process.env.GEMINI_API_KEY || '';
+        const openaiKey = process.env.OPENAI_API_KEY || '';
+
+        const prompt =
+          'Summarize this collaborative visual workspace JSON into strict JSON with keys ' +
+          '`headline` (string, max 14 words), `overview` (string, 2 crisp sentences), and ' +
+          '`actionItems` (array of up to 6 concise strings). Workspace data:\n' +
+          JSON.stringify(payload).slice(0, 6000);
+
+        let llmResult: { usedLlm: boolean; headline?: string; overview?: string; actionItems?: string[] } = {
+          usedLlm: false,
+        };
+
+        if (geminiKey) {
+          try {
+            const resp = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(
+                geminiKey
+              )}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  contents: [{ parts: [{ text: prompt }] }],
+                  generationConfig: { responseMimeType: 'application/json' },
+                }),
+                signal: AbortSignal.timeout(6000),
+              }
+            );
+            if (resp.ok) {
+              const data = (await resp.json()) as {
+                candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+              };
+              const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+              if (text) {
+                const parsed = JSON.parse(text) as {
+                  headline?: string;
+                  overview?: string;
+                  actionItems?: string[];
+                };
+                if (parsed.overview) {
+                  llmResult = { usedLlm: true, ...parsed };
+                }
+              }
+            }
+          } catch {
+            // fallback to smart-local
+          }
+        } else if (openaiKey) {
+          try {
+            const resp = await fetch('https://api.openai.com/v1/chat/completions', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${openaiKey}`,
+              },
+              body: JSON.stringify({
+                model: 'gpt-4o-mini',
+                response_format: { type: 'json_object' },
+                messages: [{ role: 'user', content: prompt }],
+              }),
+              signal: AbortSignal.timeout(6000),
+            });
+            if (resp.ok) {
+              const data = (await resp.json()) as {
+                choices?: Array<{ message?: { content?: string } }>;
+              };
+              const text = data.choices?.[0]?.message?.content;
+              if (text) {
+                const parsed = JSON.parse(text) as {
+                  headline?: string;
+                  overview?: string;
+                  actionItems?: string[];
+                };
+                if (parsed.overview) {
+                  llmResult = { usedLlm: true, ...parsed };
+                }
+              }
+            }
+          } catch {
+            // fallback to smart-local
+          }
+        }
+
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(llmResult));
+        return;
+      }
+
       if (reqUrl.pathname === '/health') {
         let totalConnections = 0;
         const activeRooms: Record<string, { connections: number; awareness: number }> = {};

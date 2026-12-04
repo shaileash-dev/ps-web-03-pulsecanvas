@@ -28,6 +28,7 @@ interface TopBarProps {
   undoState: UndoState;
   onUndo: () => void;
   onRedo: () => void;
+  onOpenSummary: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -43,6 +44,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   undoState,
   onUndo,
   onRedo,
+  onOpenSummary,
 }) => {
   const [copied, setCopied] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
@@ -103,6 +105,16 @@ export const TopBar: React.FC<TopBarProps> = ({
             <Redo2 size={16} />
           </button>
         </div>
+
+        <button
+          type="button"
+          className="ai-summary-btn"
+          onClick={onOpenSummary}
+          title="AI Summarize everything on this creative space"
+        >
+          <Sparkles size={14} />
+          <span>AI Summary</span>
+        </button>
       </div>
 
       <div className="topbar-right">

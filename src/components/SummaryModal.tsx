@@ -1,0 +1,162 @@
+import React, { useState } from 'react';
+import { Check, Copy, RefreshCw, Sparkles, X } from 'lucide-react';
+import { BoardSummary } from '../ai/summarizer';
+import { getLanguageShort } from '../i18n/translator';
+
+interface SummaryModalProps {
+  open: boolean;
+  loading: boolean;
+  summary: BoardSummary | null;
+  preferredLang: string;
+  onRefresh: () => void;
+  onClose: () => void;
+}
+
+export const SummaryModal: React.FC<SummaryModalProps> = ({
+  open,
+  loading,
+  summary,
+  preferredLang,
+  onRefresh,
+  onClose,
+}) => {
+  const [copied, setCopied] = useState(false);
+
+  if (!open) return null;
+
+  const handleCopyMarkdown = () => {
+    if (!summary) return;
+    navigator.clipboard?.writeText(summary.markdown);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1600);
+  };
+
+  return (
+    <div className="summary-backdrop" onClick={onClose}>
+      <div className="summary-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="summary-header">
+          <div className="summary-title-group">
+            <div className="summary-icon">
+              <Sparkles size={16} />
+            </div>
+            <div>
+              <div className="summary-title">AI Creative Space Summary</div>
+              <div className="summary-subtitle">
+                {summary?.mode === 'ai-llm' ? 'LLM Synthesis' : 'Spatial & Graph Analysis'}
+                {preferredLang !== 'off' ? ` • ${getLanguageShort(preferredLang)}` : ''}
+              </div>
+            </div>
+          </div>
+
+          <div className="summary-header-actions">
+            <button
+              type="button"
+              className="summary-action-btn"
+              onClick={handleCopyMarkdown}
+              disabled={!summary}
+              title="Copy summary as Markdown"
+            >
+              {copied ? <Check size={14} className="text-emerald" /> : <Copy size={14} />}
+              <span>{copied ? 'Copied' : 'Copy MD'}</span>
+            </button>
+            <button
+              type="button"
+              className="summary-action-btn"
+              onClick={onRefresh}
+              disabled={loading}
+              title="Re-analyze current board"
+            >
+              <RefreshCw size={14} className={loading ? 'spin-anim' : ''} />
+              <span>Refresh</span>
+            </button>
+            <button type="button" className="summary-close-btn" onClick={onClose} aria-label="Close">
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+
+        <div className="summary-body">
+          {loading && !summary ? (
+            <div className="summary-loading">Analyzing layout boxes, sticky notes, and connector flows...</div>
+          ) : summary ? (
+            <>
+              <div className="summary-hero">
+                <div className="summary-headline">{summary.headline}</div>
+                <p className="summary-overview">{summary.overview}</p>
+                <div className="summary-stats">
+                  <span className="summary-stat">{summary.stats.frames} Layout Boxes</span>
+                  <span className="summary-stat">{summary.stats.stickies} Sticky Notes</span>
+                  <span className="summary-stat">{summary.stats.shapes} Shapes</span>
+                  <span className="summary-stat">{summary.stats.connectors} Connectors</span>
+                </div>
+              </div>
+
+              {summary.sections.length > 0 && (
+                <div className="summary-block">
+                  <div className="summary-block-title">Layout Box Breakdown</div>
+                  <div className="summary-sections-grid">
+                    {summary.sections.map((sec) => (
+                      <div key={sec.frameId} className="summary-section-card">
+                        <div className="summary-section-name">{sec.frameTitle}</div>
+                        {sec.items.length === 0 ? (
+                          <div className="summary-empty-note">No items inside yet</div>
+                        ) : (
+                          <ul className="summary-list">
+                            {sec.items.map((it) => (
+                              <li key={it.id}>
+                                <span className="summary-type-pill">{it.type}</span>
+                                <span>{it.text}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {summary.ungrouped.length > 0 && (
+                <div className="summary-block">
+                  <div className="summary-block-title">Standalone Notes & Shapes</div>
+                  <ul className="summary-list">
+                    {summary.ungrouped.map((it) => (
+                      <li key={it.id}>
+                        <span className="summary-type-pill">{it.type}</span>
+                        <span>{it.text}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {summary.flows.length > 0 && (
+                <div className="summary-block">
+                  <div className="summary-block-title">Connected Workflows</div>
+                  <ul className="summary-list">
+                    {summary.flows.map((flow, idx) => (
+                      <li key={idx} className="summary-flow-item">
+                        {flow}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {summary.actionItems.length > 0 && (
+                <div className="summary-block">
+                  <div className="summary-block-title">Key Takeaways & Action Items</div>
+                  <ul className="summary-list">
+                    {summary.actionItems.map((act, idx) => (
+                      <li key={idx}>• {act}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+};

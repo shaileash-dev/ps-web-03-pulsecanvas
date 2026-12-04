@@ -3,8 +3,10 @@ import { CanvasEngine } from './canvas/CanvasEngine';
 import { RenderStats, ToolType, Viewport } from './canvas/types';
 import { Inspector } from './components/Inspector';
 import { JudgePanel } from './components/JudgePanel';
+import { SummaryModal } from './components/SummaryModal';
 import { Toolbar } from './components/Toolbar';
 import { TopBar } from './components/TopBar';
+import { BoardSummary, summarizeCreativeSpace } from './ai/summarizer';
 import { CanvasItemSnapshot } from './crdt/docSchema';
 import { PeerAwarenessState, StudioStore } from './crdt/studioStore';
 import { SyncStatusSnapshot } from './crdt/syncProvider';
@@ -30,6 +32,9 @@ export const App: React.FC = () => {
     if (typeof localStorage === 'undefined') return 'off';
     return localStorage.getItem('pulsecanvas_preferred_lang') || 'off';
   });
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryData, setSummaryData] = useState<BoardSummary | null>(null);
   const [activeTool, setActiveTool] = useState<ToolType>('select');
   const [items, setItems] = useState<CanvasItemSnapshot[]>([]);
   const [peers, setPeers] = useState<PeerAwarenessState[]>([]);
@@ -135,6 +140,22 @@ export const App: React.FC = () => {
     setSelectedIds([]);
   }, [store]);
 
+  const handleGenerateSummary = useCallback(async () => {
+    if (!store) return;
+    setSummaryOpen(true);
+    setSummaryLoading(true);
+    try {
+      const result = await summarizeCreativeSpace(
+        store.getItems(),
+        syncStatus.status === 'connected',
+        preferredLang
+      );
+      setSummaryData(result);
+    } finally {
+      setSummaryLoading(false);
+    }
+  }, [store, syncStatus.status, preferredLang]);
+
   if (!store) {
     return <div className="app-shell" />;
   }
@@ -154,6 +175,7 @@ export const App: React.FC = () => {
         undoState={undoState}
         onUndo={() => store.undo()}
         onRedo={() => store.redo()}
+        onOpenSummary={() => void handleGenerateSummary()}
       />
 
       <main className="studio-workspace">
@@ -188,6 +210,15 @@ export const App: React.FC = () => {
           onRunBotBurst={() => store.runBotBurst()}
           onResetTemplate={handleResetTemplate}
           onClearBoard={handleClearBoard}
+        />
+
+        <SummaryModal
+          open={summaryOpen}
+          loading={summaryLoading}
+          summary={summaryData}
+          preferredLang={preferredLang}
+          onRefresh={() => void handleGenerateSummary()}
+          onClose={() => setSummaryOpen(false)}
         />
       </main>
     </div>
