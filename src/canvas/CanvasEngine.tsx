@@ -7,6 +7,13 @@ import { SpatialGrid, getItemBounds } from './spatialIndex';
 import { ConnectorDraft, RenderStats, ResizeHandle, ToolType, Viewport } from './types';
 import { TextEditorOverlay } from '../components/TextEditorOverlay';
 
+export interface CanvasControls {
+  zoomBy: (factor: number) => void;
+  resetZoom: () => void;
+  fitBoard: () => void;
+  focusPoint: (wx: number, wy: number) => void;
+}
+
 interface CanvasEngineProps {
   store: StudioStore;
   activeTool: ToolType;
@@ -17,6 +24,7 @@ interface CanvasEngineProps {
   preferredLang: string;
   allowTranslateNetwork: boolean;
   viewportRefOut?: React.MutableRefObject<Viewport>;
+  controlsRefOut?: React.MutableRefObject<CanvasControls | null>;
   zoomDisplayCallback?: (zoom: number) => void;
 }
 
@@ -50,6 +58,16 @@ type DragMode =
   | {
       kind: 'connector';
       draft: ConnectorDraft;
+    }
+  | {
+      kind: 'pen';
+      points: Array<[number, number]>;
+    }
+  | {
+      kind: 'eraser';
+      lastWorldX: number;
+      lastWorldY: number;
+      erasedIds: Set<string>;
     };
 
 function hitTestResizeHandle(
@@ -84,6 +102,7 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
   preferredLang,
   allowTranslateNetwork,
   viewportRefOut,
+  controlsRefOut,
   zoomDisplayCallback,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -97,6 +116,7 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
   const dragModeRef = useRef<DragMode>({ kind: 'none' });
   const spaceDownRef = useRef<boolean>(false);
   const hoveredAnchorRef = useRef<{ x: number; y: number } | null>(null);
+  const eraserCursorRef = useRef<{ x: number; y: number; radius: number } | null>(null);
   const lastCursorSentRef = useRef<number>(0);
   const preferredLangRef = useRef<string>(preferredLang);
   const allowTranslateNetworkRef = useRef<boolean>(allowTranslateNetwork);
@@ -117,6 +137,12 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
   useEffect(() => {
     allowTranslateNetworkRef.current = allowTranslateNetwork;
   }, [allowTranslateNetwork]);
+
+  useEffect(() => {
+    if (activeTool !== 'eraser') {
+      eraserCursorRef.current = null;
+    }
+  }, [activeTool]);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const editingIdRef = useRef<string | null>(null);
@@ -140,6 +166,82 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
     }
     zoomDisplayCallback?.(viewportRef.current.zoom);
   }, [viewportRefOut, zoomDisplayCallback]);
+
+  useEffect(() => {
+    if (!controlsRefOut) return;
+    controlsRefOut.current = {
+      zoomBy: (factor: number) => {
+        const container = containerRef.current;
+        const cx = container ? container.clientWidth / 2 : 480;
+        const cy = container ? container.clientHeight / 2 : 320;
+        const vp = viewportRef.current;
+        const nextZoom = Math.min(3.0, Math.max(0.15, vp.zoom * factor));
+        const worldX = (cx - vp.x) / vp.zoom;
+        const worldY = (cy - vp.y) / vp.zoom;
+        viewportRef.current = {
+          x: cx - worldX * nextZoom,
+          y: cy - worldY * nextZoom,
+          zoom: nextZoom,
+        };
+        if (viewportRefOut) viewportRefOut.current = viewportRef.current;
+        zoomDisplayCallback?.(nextZoom);
+        setOverlayTick((t) => t + 1);
+      },
+      resetZoom: () => {
+        viewportRef.current = { x: 120, y: 80, zoom: 1 };
+        if (viewportRefOut) viewportRefOut.current = viewportRef.current;
+        zoomDisplayCallback?.(1);
+        setOverlayTick((t) => t + 1);
+      },
+      fitBoard: () => {
+        const container = containerRef.current;
+        const items = itemsRef.current;
+        if (!container || items.length === 0) return;
+        const byId = spatialRef.current.getByIdMap();
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const it of items) {
+          const b = getItemBounds(it, byId);
+          minX = Math.min(minX, b.minX);
+          minY = Math.min(minY, b.minY);
+          maxX = Math.max(maxX, b.maxX);
+          maxY = Math.max(maxY, b.maxY);
+        }
+        if (!Number.isFinite(minX)) return;
+        const pad = 70;
+        const bw = Math.max(100, maxX - minX);
+        const bh = Math.max(100, maxY - minY);
+        const w = container.clientWidth;
+        const h = container.clientHeight;
+        const nextZoom = Math.min(1.5, Math.max(0.15, Math.min((w - pad * 2) / bw, (h - pad * 2) / bh)));
+        const centerX = (minX + maxX) / 2;
+        const centerY = (minY + maxY) / 2;
+        viewportRef.current = {
+          x: w / 2 - centerX * nextZoom,
+          y: h / 2 - centerY * nextZoom,
+          zoom: nextZoom,
+        };
+        if (viewportRefOut) viewportRefOut.current = viewportRef.current;
+        zoomDisplayCallback?.(nextZoom);
+        setOverlayTick((t) => t + 1);
+      },
+      focusPoint: (wx: number, wy: number) => {
+        const container = containerRef.current;
+        if (!container) return;
+        const zoom = Math.max(0.75, viewportRef.current.zoom);
+        viewportRef.current = {
+          x: container.clientWidth / 2 - wx * zoom,
+          y: container.clientHeight / 2 - wy * zoom,
+          zoom,
+        };
+        if (viewportRefOut) viewportRefOut.current = viewportRef.current;
+        zoomDisplayCallback?.(zoom);
+        setOverlayTick((t) => t + 1);
+      },
+    };
+    return () => {
+      controlsRefOut.current = null;
+    };
+  }, [controlsRefOut, viewportRefOut, zoomDisplayCallback]);
 
   // Subscribe to CRDT items & awareness peers
   useEffect(() => {
@@ -224,6 +326,12 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
             break;
           case 'c':
             onSelectTool('connector');
+            break;
+          case 'p':
+            onSelectTool('pen');
+            break;
+          case 'e':
+            onSelectTool('eraser');
             break;
           case 't':
             onSelectTool('text');
@@ -321,6 +429,8 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
         marqueeRect,
         hoveredAnchor: hoveredAnchorRef.current,
         overlapTargetIds: overlapTargetIdsRef.current,
+        penDraft: drag.kind === 'pen' ? drag.points : null,
+        eraserCursor: eraserCursorRef.current,
         preferredLang: preferredLangRef.current,
         allowTranslateNetwork: allowTranslateNetworkRef.current,
       });
@@ -360,6 +470,39 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
       x: (sx - vp.x) / vp.zoom,
       y: (sy - vp.y) / vp.zoom,
     };
+  };
+
+  const eraseAlongSegment = (
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    radius: number,
+    erasedIds: Set<string>
+  ) => {
+    const dist = Math.hypot(x1 - x0, y1 - y0);
+    const stepSize = Math.max(4, radius * 0.5);
+    const steps = Math.max(1, Math.ceil(dist / stepSize));
+    const batch: string[] = [];
+
+    for (let i = 0; i <= steps; i++) {
+      const t = dist === 0 ? 0 : i / steps;
+      const px = x0 + (x1 - x0) * t;
+      const py = y0 + (y1 - y0) * t;
+      const hit = spatialRef.current.hitTestPoint(px, py, radius, true);
+      if (hit && !erasedIds.has(hit.id)) {
+        erasedIds.add(hit.id);
+        batch.push(hit.id);
+      }
+    }
+
+    if (batch.length > 0) {
+      store.deleteItems(batch);
+      const nextSelected = Array.from(selectedSetRef.current).filter((id) => !erasedIds.has(id));
+      if (nextSelected.length !== selectedSetRef.current.size) {
+        onSelectedIdsChange(nextSelected);
+      }
+    }
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -413,6 +556,29 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
       onSelectedIdsChange([newId]);
       onSelectTool('select');
       setEditingId(newId);
+      return;
+    }
+
+    if (activeTool === 'pen') {
+      dragModeRef.current = {
+        kind: 'pen',
+        points: [[world.x, world.y]],
+      };
+      return;
+    }
+
+    if (activeTool === 'eraser') {
+      const radius = 14 / viewportRef.current.zoom;
+      eraserCursorRef.current = { x: world.x, y: world.y, radius };
+      const erasedIds = new Set<string>();
+      store.stopUndoCapturing();
+      eraseAlongSegment(world.x, world.y, world.x, world.y, radius, erasedIds);
+      dragModeRef.current = {
+        kind: 'eraser',
+        lastWorldX: world.x,
+        lastWorldY: world.y,
+        erasedIds,
+      };
       return;
     }
 
@@ -545,6 +711,16 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
       hoveredAnchorRef.current = null;
     }
 
+    if (activeTool === 'eraser') {
+      eraserCursorRef.current = {
+        x: world.x,
+        y: world.y,
+        radius: 14 / viewportRef.current.zoom,
+      };
+    } else {
+      eraserCursorRef.current = null;
+    }
+
     const drag = dragModeRef.current;
     if (drag.kind === 'none') return;
 
@@ -636,6 +812,22 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
       drag.draft.toId = snap ? snap.item.id : null;
       drag.draft.toAnchor = snap ? (snap.side as AnchorSide) : 'left';
       hoveredAnchorRef.current = snap ? { x: snap.x, y: snap.y } : null;
+      return;
+    }
+
+    if (drag.kind === 'pen') {
+      const last = drag.points[drag.points.length - 1];
+      if (!last || Math.hypot(world.x - last[0], world.y - last[1]) >= 3 / viewportRef.current.zoom) {
+        drag.points.push([world.x, world.y]);
+      }
+      return;
+    }
+
+    if (drag.kind === 'eraser') {
+      const radius = 14 / viewportRef.current.zoom;
+      eraseAlongSegment(drag.lastWorldX, drag.lastWorldY, world.x, world.y, radius, drag.erasedIds);
+      drag.lastWorldX = world.x;
+      drag.lastWorldY = world.y;
     }
   };
 
@@ -714,6 +906,38 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
         onSelectedIdsChange([id]);
       }
       onSelectTool('select');
+    } else if (drag.kind === 'pen') {
+      const pts = drag.points;
+      if (pts.length >= 2) {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const [px, py] of pts) {
+          if (px < minX) minX = px;
+          if (py < minY) minY = py;
+          if (px > maxX) maxX = px;
+          if (py > maxY) maxY = py;
+        }
+        const w = Math.max(12, maxX - minX);
+        const h = Math.max(12, maxY - minY);
+        const normalized: Array<[number, number]> = pts.map(([px, py]) => [
+          Number(((px - minX) / w).toFixed(4)),
+          Number(((py - minY) / h).toFixed(4)),
+        ]);
+        store.createItem({
+          type: 'pen',
+          x: Math.round(minX),
+          y: Math.round(minY),
+          width: Math.round(w),
+          height: Math.round(h),
+          points: normalized,
+          stroke: '#38BDF8',
+          strokeWidth: 3,
+        });
+        store.stopUndoCapturing();
+      }
+    } else if (drag.kind === 'eraser') {
+      if (drag.erasedIds.size > 0) {
+        store.stopUndoCapturing();
+      }
     }
   };
 
@@ -777,7 +1001,10 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        onPointerLeave={() => store.setCursor(null)}
+        onPointerLeave={() => {
+          store.setCursor(null);
+          eraserCursorRef.current = null;
+        }}
         onDoubleClick={handleDoubleClick}
         onWheel={handleWheel}
       />

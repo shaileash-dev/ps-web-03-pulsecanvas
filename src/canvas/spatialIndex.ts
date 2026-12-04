@@ -188,7 +188,7 @@ export class SpatialGrid {
     return results;
   }
 
-  hitTestPoint(wx: number, wy: number, tolerance = 10): CanvasItemSnapshot | null {
+  hitTestPoint(wx: number, wy: number, tolerance = 10, skipFrames = false): CanvasItemSnapshot | null {
     const cx = Math.floor(wx / CELL_SIZE);
     const cy = Math.floor(wy / CELL_SIZE);
     const candidates: CanvasItemSnapshot[] = [];
@@ -216,6 +216,7 @@ export class SpatialGrid {
     // Check top-most items first
     for (let i = candidates.length - 1; i >= 0; i--) {
       const item = candidates[i];
+      if (skipFrames && item.type === 'frame') continue;
       if (item.type === 'connector') {
         const { x1, y1, x2, y2 } = resolveConnectorEndpoints(item, this.byId);
         if (distanceToSegment(wx, wy, x1, y1, x2, y2) <= tolerance) {
@@ -229,6 +230,26 @@ export class SpatialGrid {
           const ny = (wy - (item.y + ry)) / ry;
           if (nx * nx + ny * ny <= 1.05) {
             return item;
+          }
+        }
+      } else if (item.type === 'pen') {
+        if (
+          wx >= item.x - tolerance &&
+          wx <= item.x + item.width + tolerance &&
+          wy >= item.y - tolerance &&
+          wy <= item.y + item.height + tolerance
+        ) {
+          if (item.points.length < 2) return item;
+          for (let j = 0; j < item.points.length - 1; j++) {
+            const p1 = item.points[j];
+            const p2 = item.points[j + 1];
+            const x1 = item.x + p1[0] * item.width;
+            const y1 = item.y + p1[1] * item.height;
+            const x2 = item.x + p2[0] * item.width;
+            const y2 = item.y + p2[1] * item.height;
+            if (distanceToSegment(wx, wy, x1, y1, x2, y2) <= Math.max(tolerance, 10)) {
+              return item;
+            }
           }
         }
       } else if (item.type === 'frame') {
@@ -277,7 +298,7 @@ export class SpatialGrid {
   }
 
   findOverlappingShapes(source: CanvasItemSnapshot, minOverlapRatio = 0.01): CanvasItemSnapshot[] {
-    if (source.type === 'frame' || source.type === 'connector') return [];
+    if (source.type === 'frame' || source.type === 'connector' || source.type === 'pen') return [];
     const sourceArea = Math.max(1, source.width * source.height);
     const candidates = this.queryRect({
       minX: source.x,
@@ -288,7 +309,12 @@ export class SpatialGrid {
 
     const overlapped: CanvasItemSnapshot[] = [];
     for (const cand of candidates) {
-      if (cand.id === source.id || cand.type === 'frame' || cand.type === 'connector') {
+      if (
+        cand.id === source.id ||
+        cand.type === 'frame' ||
+        cand.type === 'connector' ||
+        cand.type === 'pen'
+      ) {
         continue;
       }
       const ix1 = Math.max(source.x, cand.x);

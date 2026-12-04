@@ -1,10 +1,14 @@
 import React, { useState } from 'react';
-import { Activity, Bot, ChevronDown, ChevronUp, Flame, RotateCcw, Trash } from 'lucide-react';
+import { Activity, Bot, ChevronDown, ChevronUp, Flame, Maximize2, Minus, Plus, RotateCcw, Trash } from 'lucide-react';
 import { RenderStats } from '../canvas/types';
 
 interface JudgePanelProps {
   stats: RenderStats;
   zoom: number;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onResetZoom: () => void;
+  onFitBoard: () => void;
   onSpawnStress: (count: number) => void;
   onRunBotBurst: () => void;
   onResetTemplate: () => void;
@@ -14,6 +18,10 @@ interface JudgePanelProps {
 export const JudgePanel: React.FC<JudgePanelProps> = ({
   stats,
   zoom,
+  onZoomIn,
+  onZoomOut,
+  onResetZoom,
+  onFitBoard,
   onSpawnStress,
   onRunBotBurst,
   onResetTemplate,
@@ -66,8 +74,25 @@ export const JudgePanel: React.FC<JudgePanelProps> = ({
           <span className="perf-sub">/ {stats.totalItems} items</span>
         </div>
         <div className="divider-v-sm" />
-        <div className="perf-metric">
-          <span className="perf-val">{Math.round(zoom * 100)}%</span>
+        <div className="perf-zoom-group">
+          <button type="button" className="zoom-mini-btn" onClick={onZoomOut} title="Zoom Out">
+            <Minus size={12} />
+          </button>
+          <button
+            type="button"
+            className="zoom-pct-btn"
+            onClick={onResetZoom}
+            title="Reset Zoom to 100% (Shortcut: 0)"
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+          <button type="button" className="zoom-mini-btn" onClick={onZoomIn} title="Zoom In">
+            <Plus size={12} />
+          </button>
+          <button type="button" className="zoom-fit-btn" onClick={onFitBoard} title="Fit All Items">
+            <Maximize2 size={11} />
+            <span>Fit</span>
+          </button>
         </div>
         <button
           className="perf-toggle"

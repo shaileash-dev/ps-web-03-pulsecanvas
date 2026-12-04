@@ -3,6 +3,7 @@ import * as Y from 'yjs';
 import {
   combineContentOntoTargets,
   createItemInDoc,
+  deleteItemsInDoc,
   readAllItems,
   updateItemPropsInDoc,
   updateItemTextInDoc,
@@ -311,6 +312,99 @@ describe('PS-WEB-03 CRDT Offline Merge & Personal Undo', () => {
     const afterUndo = readAllItems(doc);
     expect(afterUndo.find((i) => i.id === shape1)?.text).toBe('Frontend');
     expect(afterUndo.find((i) => i.id === shape2)?.text).toBe('Backend');
+
+    undo.destroy();
+  });
+
+  it('creates freehand pen strokes and detects hits via SpatialGrid.hitTestPoint', () => {
+    const doc = new Y.Doc();
+    const origin = Symbol('pen');
+    const penId = createItemInDoc(
+      doc,
+      {
+        id: 'pen-1',
+        type: 'pen',
+        x: 100,
+        y: 100,
+        width: 200,
+        height: 100,
+        points: [
+          [0, 0],
+          [0.5, 0.5],
+          [1, 1],
+        ],
+        stroke: '#38bdf8',
+        createdBy: 'Alice',
+      },
+      origin
+    );
+
+    const items = readAllItems(doc);
+    const penSnap = items.find((i) => i.id === penId);
+    expect(penSnap).toBeDefined();
+    expect(penSnap?.points).toEqual([
+      [0, 0],
+      [0.5, 0.5],
+      [1, 1],
+    ]);
+
+    const grid = new SpatialGrid();
+    grid.rebuild(items);
+
+    // Along diagonal segment (200, 150) should hit
+    expect(grid.hitTestPoint(200, 150)?.id).toBe(penId);
+    // Far from diagonal segment inside bounding box (100, 200) should miss
+    expect(grid.hitTestPoint(100, 200)).toBeNull();
+  });
+
+  it('eraser hit-testing skips frames, deletes touched pen strokes, and restores on Personal Undo', () => {
+    const doc = new Y.Doc();
+    const origin = Symbol('eraser');
+    const undo = new PersonalUndoController(doc, origin);
+
+    const frameId = createItemInDoc(
+      doc,
+      { id: 'f-bg', type: 'frame', x: 0, y: 0, width: 500, height: 400, title: 'Sketchpad', createdBy: 'Alice' },
+      origin
+    );
+    const penId = createItemInDoc(
+      doc,
+      {
+        id: 'pen-in-frame',
+        type: 'pen',
+        x: 80,
+        y: 80,
+        width: 120,
+        height: 80,
+        points: [
+          [0, 0],
+          [1, 1],
+        ],
+        stroke: '#38bdf8',
+        createdBy: 'Alice',
+      },
+      origin
+    );
+    undo.stopCapturing();
+
+    const grid = new SpatialGrid();
+    grid.rebuild(readAllItems(doc));
+
+    // Near empty space inside frame: normal hitTestPoint finds frame, eraser mode (skipFrames=true) returns null
+    expect(grid.hitTestPoint(40, 40, 14, false)?.id).toBe(frameId);
+    expect(grid.hitTestPoint(40, 40, 14, true)).toBeNull();
+
+    // Along the pen stroke inside the frame: eraser mode finds the pen stroke
+    const target = grid.hitTestPoint(140, 120, 14, true);
+    expect(target?.id).toBe(penId);
+
+    deleteItemsInDoc(doc, [target!.id], origin);
+    undo.stopCapturing();
+    expect(readAllItems(doc).some((i) => i.id === penId)).toBe(false);
+    expect(readAllItems(doc).some((i) => i.id === frameId)).toBe(true);
+
+    expect(undo.undo()).toBe(true);
+    expect(readAllItems(doc).some((i) => i.id === penId)).toBe(true);
 
     undo.destroy();
   });

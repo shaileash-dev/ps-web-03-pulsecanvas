@@ -37,7 +37,7 @@ export const TableView: React.FC<TableViewProps> = ({
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return items.filter((it) => {
-      if (it.type === 'connector') return false;
+      if (it.type === 'connector' || it.type === 'pen') return false;
       if (statusFilter !== 'all' && it.status !== statusFilter) return false;
       if (!q) return true;
       const content = (it.type === 'frame' ? it.title : it.text).toLowerCase();

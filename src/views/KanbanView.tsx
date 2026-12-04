@@ -55,7 +55,7 @@ export const KanbanView: React.FC<KanbanViewProps> = ({
       done: [],
     };
     for (const it of items) {
-      if (it.type === 'frame' || it.type === 'connector') continue;
+      if (it.type === 'frame' || it.type === 'connector' || it.type === 'pen') continue;
       const col: TaskStatus = grouped[it.status] ? it.status : 'todo';
       grouped[col].push(it);
     }

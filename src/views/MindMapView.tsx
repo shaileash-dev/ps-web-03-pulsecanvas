@@ -35,7 +35,7 @@ export const MindMapView: React.FC<MindMapViewProps> = ({
   const { branches, standalone } = useMemo(() => {
     const frames = items.filter((i) => i.type === 'frame');
     const connectors = items.filter((i) => i.type === 'connector');
-    const content = items.filter((i) => i.type !== 'frame' && i.type !== 'connector');
+    const content = items.filter((i) => i.type !== 'frame' && i.type !== 'connector' && i.type !== 'pen');
 
     const childrenByParent = new Map<string, CanvasItemSnapshot[]>();
     const hasIncoming = new Set<string>();

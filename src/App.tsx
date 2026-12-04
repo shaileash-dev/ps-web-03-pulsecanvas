@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CanvasEngine } from './canvas/CanvasEngine';
+import { CanvasControls, CanvasEngine } from './canvas/CanvasEngine';
 import { RenderStats, ToolType, Viewport, WorkspaceMode } from './canvas/types';
 import { Inspector } from './components/Inspector';
 import { JudgePanel } from './components/JudgePanel';
@@ -81,6 +81,7 @@ export const App: React.FC = () => {
   });
 
   const viewportRef = useRef<Viewport>({ x: 120, y: 80, zoom: 0.92 });
+  const canvasControlsRef = useRef<CanvasControls | null>(null);
 
   useEffect(() => {
     if (!session) {
@@ -223,6 +224,13 @@ export const App: React.FC = () => {
     setSession(null);
   }, []);
 
+  const handleJumpToPeer = useCallback((cursor: { x: number; y: number }) => {
+    setWorkspaceMode('canvas');
+    window.requestAnimationFrame(() => {
+      canvasControlsRef.current?.focusPoint(cursor.x, cursor.y);
+    });
+  }, []);
+
   if (!session) {
     return (
       <LobbyPage
@@ -259,6 +267,7 @@ export const App: React.FC = () => {
         onReturnToLobby={handleReturnToLobby}
         workspaceMode={workspaceMode}
         onWorkspaceModeChange={setWorkspaceMode}
+        onJumpToPeer={handleJumpToPeer}
       />
 
       <main className="studio-workspace">
@@ -274,6 +283,7 @@ export const App: React.FC = () => {
               preferredLang={preferredLang}
               allowTranslateNetwork={syncStatus.status === 'connected'}
               viewportRefOut={viewportRef}
+              controlsRefOut={canvasControlsRef}
               zoomDisplayCallback={setZoom}
             />
 
@@ -291,6 +301,10 @@ export const App: React.FC = () => {
             <JudgePanel
               stats={stats}
               zoom={zoom}
+              onZoomIn={() => canvasControlsRef.current?.zoomBy(1.18)}
+              onZoomOut={() => canvasControlsRef.current?.zoomBy(0.84)}
+              onResetZoom={() => canvasControlsRef.current?.resetZoom()}
+              onFitBoard={() => canvasControlsRef.current?.fitBoard()}
               onSpawnStress={(count) => store.spawnStressTestItems(count)}
               onRunBotBurst={() => store.runBotBurst()}
               onResetTemplate={handleResetTemplate}

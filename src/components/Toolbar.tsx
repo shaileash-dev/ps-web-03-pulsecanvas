@@ -2,9 +2,11 @@ import React from 'react';
 import {
   ArrowUpRight,
   Circle,
+  Eraser,
   Frame,
   Hand,
   MousePointer2,
+  Pencil,
   Square,
   StickyNote,
   Type,
@@ -24,6 +26,8 @@ const TOOLS: Array<{ id: ToolType; label: string; shortcut: string; icon: React.
   { id: 'circle', label: 'Circle Node', shortcut: 'O', icon: <Circle size={18} /> },
   { id: 'frame', label: 'Layout Box', shortcut: 'F', icon: <Frame size={18} /> },
   { id: 'connector', label: 'Connector', shortcut: 'C', icon: <ArrowUpRight size={18} /> },
+  { id: 'pen', label: 'Freehand Pen', shortcut: 'P', icon: <Pencil size={18} /> },
+  { id: 'eraser', label: 'Eraser', shortcut: 'E', icon: <Eraser size={18} /> },
   { id: 'text', label: 'Text Label', shortcut: 'T', icon: <Type size={18} /> },
 ];
 

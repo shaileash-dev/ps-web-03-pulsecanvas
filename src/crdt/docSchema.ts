@@ -1,6 +1,6 @@
 import * as Y from 'yjs';
 
-export type ItemType = 'sticky' | 'rect' | 'circle' | 'frame' | 'connector' | 'text';
+export type ItemType = 'sticky' | 'rect' | 'circle' | 'frame' | 'connector' | 'text' | 'pen';
 
 export type AnchorSide = 'top' | 'right' | 'bottom' | 'left' | 'center';
 
@@ -32,6 +32,7 @@ export interface CanvasItemSnapshot {
   toId: string | null;
   toAnchor: AnchorSide;
   arrowEnd: boolean;
+  points: Array<[number, number]>;
   createdBy: string;
   updatedBy: string;
   updatedAt: number;
@@ -61,6 +62,7 @@ export interface CreateItemInput {
   toId?: string | null;
   toAnchor?: AnchorSide;
   arrowEnd?: boolean;
+  points?: Array<[number, number]>;
   createdBy: string;
 }
 
@@ -165,6 +167,9 @@ export function createItemInDoc(
     yItem.set('toId', input.toId ?? null);
     yItem.set('toAnchor', input.toAnchor ?? 'left');
     yItem.set('arrowEnd', input.arrowEnd ?? true);
+    if (input.points) {
+      yItem.set('points', input.points);
+    }
     yItem.set('createdBy', input.createdBy);
     yItem.set('updatedBy', input.createdBy);
     yItem.set('updatedAt', Date.now());
@@ -324,6 +329,9 @@ export function readItemSnapshot(yItem: Y.Map<unknown>): CanvasItemSnapshot | nu
     toId: (yItem.get('toId') as string | null) ?? null,
     toAnchor: (yItem.get('toAnchor') as AnchorSide) ?? 'left',
     arrowEnd: Boolean(yItem.get('arrowEnd') ?? true),
+    points: Array.isArray(yItem.get('points'))
+      ? (yItem.get('points') as Array<[number, number]>)
+      : [],
     createdBy: String(yItem.get('createdBy') ?? 'unknown'),
     updatedBy: String(yItem.get('updatedBy') ?? 'unknown'),
     updatedAt: Number(yItem.get('updatedAt') ?? 0),

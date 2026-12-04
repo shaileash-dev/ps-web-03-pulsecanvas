@@ -138,6 +138,8 @@ export interface RenderParams {
   marqueeRect: { x: number; y: number; width: number; height: number } | null;
   hoveredAnchor: { x: number; y: number } | null;
   overlapTargetIds: Set<string>;
+  penDraft?: Array<[number, number]> | null;
+  eraserCursor?: { x: number; y: number; radius: number } | null;
   preferredLang: string;
   allowTranslateNetwork: boolean;
 }
@@ -157,6 +159,8 @@ export function renderCanvas(params: RenderParams): void {
     marqueeRect,
     hoveredAnchor,
     overlapTargetIds,
+    penDraft,
+    eraserCursor,
     preferredLang,
     allowTranslateNetwork,
   } = params;
@@ -377,6 +381,37 @@ export function renderCanvas(params: RenderParams): void {
           ctx.fillText(lines[i], cx, startY + i * lineHeight);
         }
       }
+    } else if (item.type === 'pen') {
+      if (item.points.length >= 2) {
+        ctx.save();
+        ctx.strokeStyle = isSelected ? '#FACC15' : item.stroke || '#38BDF8';
+        ctx.lineWidth = item.strokeWidth || 3;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        const p0 = item.points[0];
+        ctx.moveTo(item.x + p0[0] * item.width, item.y + p0[1] * item.height);
+        for (let i = 1; i < item.points.length - 1; i++) {
+          const cur = item.points[i];
+          const next = item.points[i + 1];
+          const cx = item.x + cur[0] * item.width;
+          const cy = item.y + cur[1] * item.height;
+          const nx = item.x + next[0] * item.width;
+          const ny = item.y + next[1] * item.height;
+          ctx.quadraticCurveTo(cx, cy, (cx + nx) / 2, (cy + ny) / 2);
+        }
+        const last = item.points[item.points.length - 1];
+        ctx.lineTo(item.x + last[0] * item.width, item.y + last[1] * item.height);
+        ctx.stroke();
+        if (isSelected) {
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+          ctx.lineWidth = 1 / viewport.zoom;
+          ctx.setLineDash([4 / viewport.zoom, 4 / viewport.zoom]);
+          ctx.strokeRect(item.x, item.y, item.width, item.height);
+          ctx.setLineDash([]);
+        }
+        ctx.restore();
+      }
     } else if (item.type === 'text') {
       if (isSelected) {
         ctx.strokeStyle = 'rgba(56, 189, 248, 0.7)';
@@ -490,6 +525,41 @@ export function renderCanvas(params: RenderParams): void {
     ctx.lineTo(connectorDraft.endX, connectorDraft.endY);
     ctx.stroke();
     ctx.setLineDash([]);
+  }
+
+  // Active freehand pen stroke preview
+  if (penDraft && penDraft.length >= 2) {
+    ctx.save();
+    ctx.strokeStyle = '#38BDF8';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(penDraft[0][0], penDraft[0][1]);
+    for (let i = 1; i < penDraft.length - 1; i++) {
+      const cx = penDraft[i][0];
+      const cy = penDraft[i][1];
+      const nx = penDraft[i + 1][0];
+      const ny = penDraft[i + 1][1];
+      ctx.quadraticCurveTo(cx, cy, (cx + nx) / 2, (cy + ny) / 2);
+    }
+    const last = penDraft[penDraft.length - 1];
+    ctx.lineTo(last[0], last[1]);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Eraser ring indicator
+  if (eraserCursor) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(eraserCursor.x, eraserCursor.y, eraserCursor.radius, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(251, 113, 133, 0.16)';
+    ctx.fill();
+    ctx.lineWidth = 1.75 / viewport.zoom;
+    ctx.strokeStyle = '#FB7185';
+    ctx.stroke();
+    ctx.restore();
   }
 
   // Marquee selection box

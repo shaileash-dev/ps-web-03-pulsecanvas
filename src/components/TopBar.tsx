@@ -38,6 +38,7 @@ interface TopBarProps {
   onReturnToLobby: () => void;
   workspaceMode: WorkspaceMode;
   onWorkspaceModeChange: (mode: WorkspaceMode) => void;
+  onJumpToPeer?: (cursor: { x: number; y: number }) => void;
 }
 
 const MODE_BUTTONS: Array<{ id: WorkspaceMode; label: string; icon: React.ReactNode }> = [
@@ -64,6 +65,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onReturnToLobby,
   workspaceMode,
   onWorkspaceModeChange,
+  onJumpToPeer,
 }) => {
   const [copied, setCopied] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
@@ -242,15 +244,35 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <span className="peers-popover-lang">{getLanguageShort(preferredLang)}</span>
                 </div>
                 {isConnected &&
-                  peers.map((peer) => (
-                    <div key={peer.clientId} className="peers-popover-item">
-                      <span className="user-dot" style={{ backgroundColor: peer.user.color }} />
-                      <span className="peers-popover-name">{peer.user.name}</span>
-                      <span className="peers-popover-lang">
-                        {getLanguageShort(peer.user.lang)}
-                      </span>
-                    </div>
-                  ))}
+                  peers.map((peer) =>
+                    peer.cursor && onJumpToPeer ? (
+                      <button
+                        type="button"
+                        key={peer.clientId}
+                        className="peers-popover-item peers-popover-item-btn"
+                        onClick={() => {
+                          onJumpToPeer(peer.cursor!);
+                          setShowMembers(false);
+                        }}
+                        title={`Jump camera to ${peer.user.name}'s cursor`}
+                      >
+                        <span className="user-dot" style={{ backgroundColor: peer.user.color }} />
+                        <span className="peers-popover-name">{peer.user.name}</span>
+                        <span className="peers-popover-jump">Jump</span>
+                        <span className="peers-popover-lang">
+                          {getLanguageShort(peer.user.lang)}
+                        </span>
+                      </button>
+                    ) : (
+                      <div key={peer.clientId} className="peers-popover-item">
+                        <span className="user-dot" style={{ backgroundColor: peer.user.color }} />
+                        <span className="peers-popover-name">{peer.user.name}</span>
+                        <span className="peers-popover-lang">
+                          {getLanguageShort(peer.user.lang)}
+                        </span>
+                      </div>
+                    )
+                  )}
               </div>
             </div>
           )}

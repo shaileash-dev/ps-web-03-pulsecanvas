@@ -52,7 +52,7 @@ export function buildLocalBoardSummary(items: CanvasItemSnapshot[]): BoardSummar
   const stickies = items.filter((i) => i.type === 'sticky');
   const connectors = items.filter((i) => i.type === 'connector');
   const shapes = items.filter((i) => i.type === 'rect' || i.type === 'circle' || i.type === 'text');
-  const contentItems = items.filter((i) => i.type !== 'frame' && i.type !== 'connector');
+  const contentItems = items.filter((i) => i.type !== 'frame' && i.type !== 'connector' && i.type !== 'pen');
 
   const byId = new Map<string, CanvasItemSnapshot>();
   for (const it of items) {

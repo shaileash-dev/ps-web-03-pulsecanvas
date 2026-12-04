@@ -10,7 +10,9 @@ export type ToolType =
   | 'circle'
   | 'frame'
   | 'connector'
-  | 'text';
+  | 'text'
+  | 'pen'
+  | 'eraser';
 
 export interface Viewport {
   x: number; // world X at top-left of screen (or pan offset: screenX = worldX * zoom + panX)
