@@ -1,0 +1,474 @@
+import { AnchorSide, CanvasItemSnapshot } from '../crdt/docSchema';
+import { PeerAwarenessState } from '../crdt/studioStore';
+import { getAnchorPoint, resolveConnectorEndpoints } from './spatialIndex';
+import { ConnectorDraft, Viewport } from './types';
+
+const textWrapCache = new Map<string, string[]>();
+
+function getWrappedLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  font: string
+): string[] {
+  if (!text) return [];
+  const key = `${font}|${Math.round(maxWidth)}|${text}`;
+  const cached = textWrapCache.get(key);
+  if (cached) return cached;
+
+  if (textWrapCache.size > 4000) {
+    textWrapCache.clear();
+  }
+
+  ctx.font = font;
+  const paragraphs = text.split('\n');
+  const lines: string[] = [];
+  const safeMax = Math.max(24, maxWidth);
+
+  for (const para of paragraphs) {
+    if (para === '') {
+      lines.push('');
+      continue;
+    }
+    const words = para.split(' ');
+    let currentLine = '';
+
+    for (const word of words) {
+      const testLine = currentLine ? `${currentLine} ${word}` : word;
+      if (ctx.measureText(testLine).width <= safeMax) {
+        currentLine = testLine;
+      } else {
+        if (currentLine) {
+          lines.push(currentLine);
+          currentLine = word;
+        } else {
+          // Single very long word: break by char
+          let chunk = '';
+          for (const ch of word) {
+            if (ctx.measureText(chunk + ch).width > safeMax && chunk) {
+              lines.push(chunk);
+              chunk = ch;
+            } else {
+              chunk += ch;
+            }
+          }
+          currentLine = chunk;
+        }
+      }
+    }
+    if (currentLine) lines.push(currentLine);
+  }
+
+  textWrapCache.set(key, lines);
+  return lines;
+}
+
+function drawRoundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+): void {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+}
+
+function isLightColor(hex: string): boolean {
+  if (!hex.startsWith('#') || (hex.length !== 7 && hex.length !== 4)) return false;
+  let r = 0, g = 0, b = 0;
+  if (hex.length === 7) {
+    r = parseInt(hex.slice(1, 3), 16);
+    g = parseInt(hex.slice(3, 5), 16);
+    b = parseInt(hex.slice(5, 7), 16);
+  } else {
+    r = parseInt(hex[1] + hex[1], 16);
+    g = parseInt(hex[2] + hex[2], 16);
+    b = parseInt(hex[3] + hex[3], 16);
+  }
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.62;
+}
+
+function drawGrid(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  viewport: Viewport
+): void {
+  const { x: panX, y: panY, zoom } = viewport;
+  const baseStep = zoom < 0.35 ? 160 : zoom < 0.7 ? 80 : 40;
+  const screenStep = baseStep * zoom;
+  if (screenStep < 12) return;
+
+  const startX = ((panX % screenStep) + screenStep) % screenStep;
+  const startY = ((panY % screenStep) + screenStep) % screenStep;
+
+  ctx.fillStyle = zoom > 0.5 ? 'rgba(148, 163, 184, 0.2)' : 'rgba(148, 163, 184, 0.12)';
+  for (let x = startX; x < width; x += screenStep) {
+    for (let y = startY; y < height; y += screenStep) {
+      ctx.fillRect(Math.round(x), Math.round(y), 1.5, 1.5);
+    }
+  }
+}
+
+export interface RenderParams {
+  ctx: CanvasRenderingContext2D;
+  width: number;
+  height: number;
+  viewport: Viewport;
+  visibleItems: CanvasItemSnapshot[];
+  byId: Map<string, CanvasItemSnapshot>;
+  selectedIds: Set<string>;
+  editingId: string | null;
+  peers: PeerAwarenessState[];
+  connectorDraft: ConnectorDraft | null;
+  marqueeRect: { x: number; y: number; width: number; height: number } | null;
+  hoveredAnchor: { x: number; y: number } | null;
+}
+
+export function renderCanvas(params: RenderParams): void {
+  const {
+    ctx,
+    width,
+    height,
+    viewport,
+    visibleItems,
+    byId,
+    selectedIds,
+    editingId,
+    peers,
+    connectorDraft,
+    marqueeRect,
+    hoveredAnchor,
+  } = params;
+
+  // Clear background
+  ctx.fillStyle = '#090D16';
+  ctx.fillRect(0, 0, width, height);
+
+  drawGrid(ctx, width, height, viewport);
+
+  ctx.save();
+  ctx.translate(viewport.x, viewport.y);
+  ctx.scale(viewport.zoom, viewport.zoom);
+
+  const highDetail = viewport.zoom > 0.32;
+  const drawShadows = highDetail && visibleItems.length < 120;
+
+  // Build quick map of peer selections
+  const peerSelectedByItem = new Map<string, PeerAwarenessState>();
+  for (const peer of peers) {
+    for (const sid of peer.selectedIds) {
+      peerSelectedByItem.set(sid, peer);
+    }
+  }
+
+  for (const item of visibleItems) {
+    const isSelected = selectedIds.has(item.id);
+    const peerSel = peerSelectedByItem.get(item.id);
+
+    if (item.type === 'connector') {
+      const { x1, y1, x2, y2 } = resolveConnectorEndpoints(item, byId);
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const len = Math.hypot(dx, dy);
+      if (len < 1) continue;
+
+      ctx.strokeStyle = isSelected ? '#FACC15' : item.stroke || '#38BDF8';
+      ctx.lineWidth = isSelected ? item.strokeWidth + 1.5 : item.strokeWidth;
+      ctx.lineCap = 'round';
+
+      // Smooth cubic bezier curve for connectors
+      const cpOffset = Math.min(120, Math.max(36, Math.abs(dx) * 0.45));
+      let c1x = x1 + cpOffset;
+      let c1y = y1;
+      let c2x = x2 - cpOffset;
+      let c2y = y2;
+      if (Math.abs(dy) > Math.abs(dx) * 1.4) {
+        const vOff = Math.min(120, Math.max(36, Math.abs(dy) * 0.45));
+        c1x = x1;
+        c1y = y1 + (dy >= 0 ? vOff : -vOff);
+        c2x = x2;
+        c2y = y2 - (dy >= 0 ? vOff : -vOff);
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.bezierCurveTo(c1x, c1y, c2x, c2y, x2, y2);
+      ctx.stroke();
+
+      if (item.arrowEnd) {
+        const angle = Math.atan2(y2 - c2y, x2 - c2x);
+        const headLen = 11;
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.beginPath();
+        ctx.moveTo(x2, y2);
+        ctx.lineTo(x2 - headLen * Math.cos(angle - Math.PI / 6), y2 - headLen * Math.sin(angle - Math.PI / 6));
+        ctx.lineTo(x2 - headLen * Math.cos(angle + Math.PI / 6), y2 - headLen * Math.sin(angle + Math.PI / 6));
+        ctx.closePath();
+        ctx.fill();
+      }
+      continue;
+    }
+
+    if (item.type === 'frame') {
+      drawRoundedRectPath(ctx, item.x, item.y, item.width, item.height, 14);
+      ctx.fillStyle = item.fill || 'rgba(30, 41, 59, 0.45)';
+      ctx.fill();
+      ctx.lineWidth = isSelected ? 2.5 : 1.5;
+      ctx.setLineDash([8, 6]);
+      ctx.strokeStyle = isSelected ? '#38BDF8' : item.stroke || '#64748B';
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (highDetail && editingId !== item.id) {
+        // Title pill at top-left of layout box
+        const titleFont = '600 13px Inter, -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.font = titleFont;
+        ctx.fillStyle = '#CBD5E1';
+        ctx.textBaseline = 'top';
+        ctx.textAlign = 'left';
+        ctx.fillText(item.title || 'Layout Box', item.x + 12, item.y + 10, Math.max(40, item.width - 24));
+      }
+    } else if (item.type === 'sticky') {
+      if (drawShadows) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+        drawRoundedRectPath(ctx, item.x + 4, item.y + 6, item.width, item.height, 10);
+        ctx.fill();
+      }
+      drawRoundedRectPath(ctx, item.x, item.y, item.width, item.height, 10);
+      ctx.fillStyle = item.fill || '#FEF08A';
+      ctx.fill();
+
+      // Subtle folded corner accent
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.08)';
+      ctx.fillRect(item.x, item.y, item.width, 8);
+
+      ctx.lineWidth = isSelected ? 2.5 : 1.5;
+      ctx.strokeStyle = isSelected ? '#38BDF8' : item.stroke || '#EAB308';
+      ctx.stroke();
+
+      if (highDetail && editingId !== item.id && item.text) {
+        const font = `500 ${item.fontSize}px Inter, -apple-system, BlinkMacSystemFont, sans-serif`;
+        const lines = getWrappedLines(ctx, item.text, item.width - 24, font);
+        ctx.font = font;
+        ctx.fillStyle = isLightColor(item.fill) ? '#0F172A' : '#F8FAFC';
+        ctx.textBaseline = 'top';
+        ctx.textAlign = 'left';
+        const lineHeight = item.fontSize * 1.35;
+        let ty = item.y + 18;
+        const maxBottom = item.y + item.height - 12;
+        for (const line of lines) {
+          if (ty + lineHeight > maxBottom) break;
+          ctx.fillText(line, item.x + 12, ty);
+          ty += lineHeight;
+        }
+      }
+    } else if (item.type === 'rect') {
+      if (drawShadows) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+        drawRoundedRectPath(ctx, item.x + 3, item.y + 5, item.width, item.height, 12);
+        ctx.fill();
+      }
+      drawRoundedRectPath(ctx, item.x, item.y, item.width, item.height, 12);
+      ctx.fillStyle = item.fill || '#1E293B';
+      ctx.fill();
+      ctx.lineWidth = isSelected ? 2.5 : item.strokeWidth || 2;
+      ctx.strokeStyle = isSelected ? '#38BDF8' : item.stroke || '#818CF8';
+      ctx.stroke();
+
+      if (highDetail && editingId !== item.id && item.text) {
+        const font = `500 ${item.fontSize}px Inter, -apple-system, BlinkMacSystemFont, sans-serif`;
+        const lines = getWrappedLines(ctx, item.text, item.width - 24, font);
+        ctx.font = font;
+        ctx.fillStyle = isLightColor(item.fill) ? '#0F172A' : '#F8FAFC';
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'center';
+        const lineHeight = item.fontSize * 1.32;
+        const startY = item.y + item.height / 2 - ((lines.length - 1) * lineHeight) / 2;
+        for (let i = 0; i < lines.length; i++) {
+          ctx.fillText(lines[i], item.x + item.width / 2, startY + i * lineHeight);
+        }
+      }
+    } else if (item.type === 'circle') {
+      const cx = item.x + item.width / 2;
+      const cy = item.y + item.height / 2;
+      const rx = Math.max(4, item.width / 2);
+      const ry = Math.max(4, item.height / 2);
+
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fillStyle = item.fill || '#0F766E';
+      ctx.fill();
+      ctx.lineWidth = isSelected ? 2.5 : item.strokeWidth || 2;
+      ctx.strokeStyle = isSelected ? '#38BDF8' : item.stroke || '#2DD4BF';
+      ctx.stroke();
+
+      if (highDetail && editingId !== item.id && item.text) {
+        const font = `600 ${item.fontSize}px Inter, -apple-system, BlinkMacSystemFont, sans-serif`;
+        const lines = getWrappedLines(ctx, item.text, item.width * 0.72, font);
+        ctx.font = font;
+        ctx.fillStyle = isLightColor(item.fill) ? '#0F172A' : '#F8FAFC';
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'center';
+        const lineHeight = item.fontSize * 1.28;
+        const startY = cy - ((lines.length - 1) * lineHeight) / 2;
+        for (let i = 0; i < lines.length; i++) {
+          ctx.fillText(lines[i], cx, startY + i * lineHeight);
+        }
+      }
+    } else if (item.type === 'text') {
+      if (isSelected) {
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.7)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 4]);
+        ctx.strokeRect(item.x, item.y, item.width, item.height);
+        ctx.setLineDash([]);
+      }
+      if (highDetail && editingId !== item.id) {
+        const font = `600 ${item.fontSize}px Inter, -apple-system, BlinkMacSystemFont, sans-serif`;
+        const displayText = item.text || 'Text';
+        const lines = getWrappedLines(ctx, displayText, item.width - 12, font);
+        ctx.font = font;
+        ctx.fillStyle = item.stroke || '#F8FAFC';
+        ctx.textBaseline = 'top';
+        ctx.textAlign = 'left';
+        const lineHeight = item.fontSize * 1.3;
+        for (let i = 0; i < lines.length; i++) {
+          ctx.fillText(lines[i], item.x + 6, item.y + 6 + i * lineHeight);
+        }
+      }
+    }
+
+    // Peer selection outline + tag
+    if (peerSel && !isSelected) {
+      ctx.strokeStyle = peerSel.user.color;
+      ctx.lineWidth = 2 / viewport.zoom;
+      ctx.strokeRect(item.x - 3, item.y - 3, item.width + 6, item.height + 6);
+
+      ctx.font = `600 ${11 / viewport.zoom}px Inter, sans-serif`;
+      const tagW = ctx.measureText(peerSel.user.name).width + 10 / viewport.zoom;
+      const tagH = 18 / viewport.zoom;
+      ctx.fillStyle = peerSel.user.color;
+      ctx.fillRect(item.x - 3, item.y - tagH - 4 / viewport.zoom, tagW, tagH);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillText(peerSel.user.name, item.x + 2 / viewport.zoom, item.y - tagH / 2 - 4 / viewport.zoom);
+    }
+
+    // Local selection resize handles & connector anchors
+    if (isSelected && selectedIds.size === 1) {
+      const hs = 8 / viewport.zoom;
+      const corners = [
+        { x: item.x, y: item.y },
+        { x: item.x + item.width, y: item.y },
+        { x: item.x + item.width, y: item.y + item.height },
+        { x: item.x, y: item.y + item.height },
+      ];
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = '#0284C7';
+      ctx.lineWidth = 2 / viewport.zoom;
+      for (const c of corners) {
+        ctx.fillRect(c.x - hs / 2, c.y - hs / 2, hs, hs);
+        ctx.strokeRect(c.x - hs / 2, c.y - hs / 2, hs, hs);
+      }
+
+      // Draw subtle anchor dots on the 4 sides
+      const sides: AnchorSide[] = ['top', 'right', 'bottom', 'left'];
+      for (const s of sides) {
+        const pt = getAnchorPoint(item, s);
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 4.5 / viewport.zoom, 0, Math.PI * 2);
+        ctx.fillStyle = '#38BDF8';
+        ctx.fill();
+      }
+    }
+  }
+
+  // Hovered connector snap anchor
+  if (hoveredAnchor) {
+    ctx.beginPath();
+    ctx.arc(hoveredAnchor.x, hoveredAnchor.y, 7 / viewport.zoom, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+    ctx.fill();
+    ctx.lineWidth = 2 / viewport.zoom;
+    ctx.strokeStyle = '#38BDF8';
+    ctx.stroke();
+  }
+
+  // Connector draft preview
+  if (connectorDraft) {
+    ctx.strokeStyle = '#38BDF8';
+    ctx.lineWidth = 2.5 / viewport.zoom;
+    ctx.setLineDash([6 / viewport.zoom, 4 / viewport.zoom]);
+    ctx.beginPath();
+    ctx.moveTo(connectorDraft.startX, connectorDraft.startY);
+    ctx.lineTo(connectorDraft.endX, connectorDraft.endY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Marquee selection box
+  if (marqueeRect) {
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.12)';
+    ctx.fillRect(marqueeRect.x, marqueeRect.y, marqueeRect.width, marqueeRect.height);
+    ctx.strokeStyle = '#38BDF8';
+    ctx.lineWidth = 1.5 / viewport.zoom;
+    ctx.strokeRect(marqueeRect.x, marqueeRect.y, marqueeRect.width, marqueeRect.height);
+  }
+
+  // Live Multiplayer Cursors
+  for (const peer of peers) {
+    if (!peer.cursor) continue;
+    const { x, y } = peer.cursor;
+    const s = 1 / viewport.zoom;
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(s, s);
+
+    // Cursor arrow
+    ctx.fillStyle = peer.user.color;
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, 17);
+    ctx.lineTo(5, 13);
+    ctx.lineTo(10, 20);
+    ctx.lineTo(13, 18);
+    ctx.lineTo(8, 11);
+    ctx.lineTo(14, 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Name pill
+    ctx.font = '600 11px Inter, -apple-system, sans-serif';
+    const labelW = ctx.measureText(peer.user.name).width + 12;
+    drawRoundedRectPath(ctx, 14, 14, labelW, 20, 6);
+    ctx.fillStyle = peer.user.color;
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillText(peer.user.name, 20, 24);
+
+    ctx.restore();
+  }
+
+  ctx.restore();
+}

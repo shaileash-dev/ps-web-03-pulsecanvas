@@ -1,0 +1,132 @@
+import React from 'react';
+import { ArrowDownToLine, ArrowUpToLine, Trash2 } from 'lucide-react';
+import { CanvasItemSnapshot } from '../crdt/docSchema';
+
+interface InspectorProps {
+  selectedItems: CanvasItemSnapshot[];
+  onUpdateProps: (id: string, updates: Partial<CanvasItemSnapshot>) => void;
+  onDeleteSelected: () => void;
+}
+
+const FILL_SWATCHES = [
+  { fill: '#FEF08A', stroke: '#EAB308', label: 'Yellow' },
+  { fill: '#BAE6FD', stroke: '#0284C7', label: 'Sky' },
+  { fill: '#BBF7D0', stroke: '#16A34A', label: 'Mint' },
+  { fill: '#FBCFE8', stroke: '#DB2777', label: 'Rose' },
+  { fill: '#DDD6FE', stroke: '#7C3AED', label: 'Violet' },
+  { fill: '#1E293B', stroke: '#818CF8', label: 'Slate' },
+  { fill: '#0F766E', stroke: '#2DD4BF', label: 'Teal' },
+];
+
+export const Inspector: React.FC<InspectorProps> = ({
+  selectedItems,
+  onUpdateProps,
+  onDeleteSelected,
+}) => {
+  if (selectedItems.length === 0) return null;
+
+  const primary = selectedItems[0];
+
+  const applyToAll = (updates: Partial<CanvasItemSnapshot>) => {
+    for (const item of selectedItems) {
+      onUpdateProps(item.id, updates);
+    }
+  };
+
+  return (
+    <aside className="inspector">
+      <div className="inspector-header">
+        <span className="inspector-title">
+          {selectedItems.length === 1 ? primary.type.toUpperCase() : `${selectedItems.length} ITEMS`}
+        </span>
+        <button
+          className="inspector-delete-btn"
+          onClick={onDeleteSelected}
+          title="Delete selected (Backspace)"
+        >
+          <Trash2 size={15} />
+        </button>
+      </div>
+
+      {primary.type !== 'connector' && (
+        <div className="inspector-section">
+          <div className="inspector-label">Color Theme</div>
+          <div className="swatch-row">
+            {FILL_SWATCHES.map((sw) => (
+              <button
+                key={sw.fill}
+                className={`swatch-btn ${primary.fill === sw.fill ? 'swatch-active' : ''}`}
+                style={{ backgroundColor: sw.fill, borderColor: sw.stroke }}
+                title={sw.label}
+                onClick={() =>
+                  applyToAll(
+                    primary.type === 'frame'
+                      ? { stroke: sw.stroke }
+                      : { fill: sw.fill, stroke: sw.stroke }
+                  )
+                }
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {primary.type === 'connector' && (
+        <div className="inspector-section">
+          <div className="inspector-label">Connector Stroke</div>
+          <div className="swatch-row">
+            {['#38BDF8', '#A855F7', '#2DD4BF', '#F43F5E', '#FACC15'].map((c) => (
+              <button
+                key={c}
+                className={`swatch-btn ${primary.stroke === c ? 'swatch-active' : ''}`}
+                style={{ backgroundColor: c, borderColor: '#FFFFFF' }}
+                onClick={() => applyToAll({ stroke: c })}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {primary.type !== 'connector' && primary.type !== 'frame' && (
+        <div className="inspector-section">
+          <div className="inspector-label">Text Size ({primary.fontSize}px)</div>
+          <div className="size-row">
+            {[13, 15, 18, 22].map((sz) => (
+              <button
+                key={sz}
+                className={`size-pill ${primary.fontSize === sz ? 'size-pill-active' : ''}`}
+                onClick={() => applyToAll({ fontSize: sz })}
+              >
+                {sz}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="inspector-section">
+        <div className="inspector-label">Layering</div>
+        <div className="layer-row">
+          <button
+            className="layer-btn"
+            onClick={() => applyToAll({ zIndex: Date.now() })}
+          >
+            <ArrowUpToLine size={14} /> Front
+          </button>
+          <button
+            className="layer-btn"
+            onClick={() => applyToAll({ zIndex: 1 })}
+          >
+            <ArrowDownToLine size={14} /> Back
+          </button>
+        </div>
+      </div>
+
+      {selectedItems.length === 1 && (
+        <div className="inspector-meta">
+          Last edited by <strong>{primary.updatedBy}</strong>
+        </div>
+      )}
+    </aside>
+  );
+};

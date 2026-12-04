@@ -1,0 +1,273 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { WebSocketServer, WebSocket } from 'ws';
+import * as Y from 'yjs';
+import * as syncProtocol from 'y-protocols/sync';
+import * as awarenessProtocol from 'y-protocols/awareness';
+import * as encoding from 'lib0/encoding';
+import * as decoding from 'lib0/decoding';
+
+const PORT = Number(process.env.PORT || 4444);
+const DATA_DIR = path.resolve(process.cwd(), '.data', 'rooms');
+
+const MESSAGE_SYNC = 0;
+const MESSAGE_AWARENESS = 1;
+
+interface RoomState {
+  name: string;
+  doc: Y.Doc;
+  awareness: awarenessProtocol.Awareness;
+  conns: Map<WebSocket, Set<number>>;
+  saveTimer: NodeJS.Timeout | null;
+}
+
+const rooms = new Map<string, RoomState>();
+
+function ensureDataDir(): void {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+}
+
+function sanitizeRoomName(raw: string): string {
+  const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
+  return cleaned || 'default-studio';
+}
+
+function getRoomSnapshotPath(roomName: string): string {
+  return path.join(DATA_DIR, `${sanitizeRoomName(roomName)}.bin`);
+}
+
+function scheduleSave(room: RoomState): void {
+  if (room.saveTimer) {
+    clearTimeout(room.saveTimer);
+  }
+  room.saveTimer = setTimeout(() => {
+    room.saveTimer = null;
+    try {
+      ensureDataDir();
+      const state = Y.encodeStateAsUpdate(room.doc);
+      fs.writeFileSync(getRoomSnapshotPath(room.name), Buffer.from(state));
+    } catch (err) {
+      console.error(`[sync-server] Failed saving room ${room.name}:`, err);
+    }
+  }, 500);
+}
+
+function sendBinary(ws: WebSocket, message: Uint8Array): void {
+  if (ws.readyState === WebSocket.OPEN) {
+    ws.send(message, (err) => {
+      if (err) {
+        console.error('[sync-server] WebSocket send error:', err);
+      }
+    });
+  }
+}
+
+function getOrCreateRoom(roomName: string): RoomState {
+  const key = sanitizeRoomName(roomName);
+  const existing = rooms.get(key);
+  if (existing) {
+    return existing;
+  }
+
+  const doc = new Y.Doc();
+  const snapshotPath = getRoomSnapshotPath(key);
+  if (fs.existsSync(snapshotPath)) {
+    try {
+      const data = fs.readFileSync(snapshotPath);
+      if (data.byteLength > 0) {
+        Y.applyUpdate(doc, new Uint8Array(data), 'disk-restore');
+      }
+    } catch (err) {
+      console.error(`[sync-server] Failed restoring room ${key}:`, err);
+    }
+  }
+
+  const awareness = new awarenessProtocol.Awareness(doc);
+  awareness.setLocalState(null);
+
+  const room: RoomState = {
+    name: key,
+    doc,
+    awareness,
+    conns: new Map(),
+    saveTimer: null,
+  };
+
+  doc.on('update', (update: Uint8Array, origin: unknown) => {
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, MESSAGE_SYNC);
+    syncProtocol.writeUpdate(encoder, update);
+    const payload = encoding.toUint8Array(encoder);
+
+    for (const conn of room.conns.keys()) {
+      if (conn !== origin) {
+        sendBinary(conn, payload);
+      }
+    }
+
+    if (origin !== 'disk-restore') {
+      scheduleSave(room);
+    }
+  });
+
+  awareness.on(
+    'update',
+    (
+      { added, updated, removed }: { added: number[]; updated: number[]; removed: number[] },
+      origin: unknown
+    ) => {
+      const changedClients = added.concat(updated, removed);
+      if (origin instanceof WebSocket) {
+        const controlledIds = room.conns.get(origin);
+        if (controlledIds) {
+          for (const id of added) controlledIds.add(id);
+          for (const id of removed) controlledIds.delete(id);
+        }
+      }
+
+      const encoder = encoding.createEncoder();
+      encoding.writeVarUint(encoder, MESSAGE_AWARENESS);
+      encoding.writeVarUint8Array(
+        encoder,
+        awarenessProtocol.encodeAwarenessUpdate(awareness, changedClients)
+      );
+      const payload = encoding.toUint8Array(encoder);
+
+      for (const conn of room.conns.keys()) {
+        if (conn !== origin) {
+          sendBinary(conn, payload);
+        }
+      }
+    }
+  );
+
+  rooms.set(key, room);
+  return room;
+}
+
+function handleMessage(ws: WebSocket, room: RoomState, data: Uint8Array): void {
+  try {
+    const decoder = decoding.createDecoder(data);
+    const messageType = decoding.readVarUint(decoder);
+
+    if (messageType === MESSAGE_SYNC) {
+      const encoder = encoding.createEncoder();
+      encoding.writeVarUint(encoder, MESSAGE_SYNC);
+      syncProtocol.readSyncMessage(decoder, encoder, room.doc, ws);
+      if (encoding.length(encoder) > 1) {
+        sendBinary(ws, encoding.toUint8Array(encoder));
+      }
+    } else if (messageType === MESSAGE_AWARENESS) {
+      const update = decoding.readVarUint8Array(decoder);
+      awarenessProtocol.applyAwarenessUpdate(room.awareness, update, ws);
+    }
+  } catch (err) {
+    console.error(`[sync-server] Error handling message in room ${room.name}:`, err);
+  }
+}
+
+function closeConnection(ws: WebSocket, room: RoomState): void {
+  const controlledIds = room.conns.get(ws);
+  room.conns.delete(ws);
+
+  if (controlledIds && controlledIds.size > 0) {
+    awarenessProtocol.removeAwarenessStates(room.awareness, Array.from(controlledIds), null);
+  }
+
+  if (room.conns.size === 0) {
+    // Persist immediately when last peer leaves
+    if (room.saveTimer) {
+      clearTimeout(room.saveTimer);
+      room.saveTimer = null;
+    }
+    try {
+      ensureDataDir();
+      const state = Y.encodeStateAsUpdate(room.doc);
+      fs.writeFileSync(getRoomSnapshotPath(room.name), Buffer.from(state));
+    } catch (err) {
+      console.error(`[sync-server] Failed final save for ${room.name}:`, err);
+    }
+  }
+}
+
+const server = http.createServer((req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  if (req.url === '/health') {
+    let totalConnections = 0;
+    const activeRooms: Record<string, number> = {};
+    for (const [name, room] of rooms.entries()) {
+      totalConnections += room.conns.size;
+      activeRooms[name] = room.conns.size;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        status: 'ok',
+        totalConnections,
+        rooms: activeRooms,
+        timestamp: Date.now(),
+      })
+    );
+    return;
+  }
+
+  res.writeHead(200, { 'Content-Type': 'text/plain' });
+  res.end('PulseCanvas Yjs Sync Server Running');
+});
+
+const wss = new WebSocketServer({ server });
+
+wss.on('connection', (ws, req) => {
+  const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  let roomParam = reqUrl.searchParams.get('room') || '';
+  if (!roomParam) {
+    const pathname = reqUrl.pathname.replace(/^\/ws\/?/, '').replace(/^\/+/, '');
+    roomParam = pathname || 'mobile-app-sprint';
+  }
+
+  const room = getOrCreateRoom(roomParam);
+  room.conns.set(ws, new Set());
+
+  // Send SyncStep1 so client replies with missing updates and requests ours
+  const syncEncoder = encoding.createEncoder();
+  encoding.writeVarUint(syncEncoder, MESSAGE_SYNC);
+  syncProtocol.writeSyncStep1(syncEncoder, room.doc);
+  sendBinary(ws, encoding.toUint8Array(syncEncoder));
+
+  // Send existing awareness states (other active teammates)
+  const awarenessStates = room.awareness.getStates();
+  if (awarenessStates.size > 0) {
+    const awarenessEncoder = encoding.createEncoder();
+    encoding.writeVarUint(awarenessEncoder, MESSAGE_AWARENESS);
+    encoding.writeVarUint8Array(
+      awarenessEncoder,
+      awarenessProtocol.encodeAwarenessUpdate(room.awareness, Array.from(awarenessStates.keys()))
+    );
+    sendBinary(ws, encoding.toUint8Array(awarenessEncoder));
+  }
+
+  ws.on('message', (rawData) => {
+    const uint8 =
+      rawData instanceof Uint8Array
+        ? rawData
+        : Array.isArray(rawData)
+          ? new Uint8Array(Buffer.concat(rawData))
+          : new Uint8Array(rawData as ArrayBuffer);
+    handleMessage(ws, room, uint8);
+  });
+
+  ws.on('close', () => {
+    closeConnection(ws, room);
+  });
+
+  ws.on('error', () => {
+    closeConnection(ws, room);
+  });
+});
+
+server.listen(PORT, () => {
+  console.log(`[sync-server] PulseCanvas Yjs WebSocket server listening on http://localhost:${PORT}`);
+});

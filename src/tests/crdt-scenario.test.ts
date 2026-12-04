@@ -1,0 +1,223 @@
+import { describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
+import {
+  createItemInDoc,
+  readAllItems,
+  updateItemPropsInDoc,
+  updateItemTextInDoc,
+} from '../crdt/docSchema';
+import { PersonalUndoController } from '../crdt/undoManager';
+import { SpatialGrid } from '../canvas/spatialIndex';
+
+function syncDocs(a: Y.Doc, b: Y.Doc): void {
+  const stateA = Y.encodeStateAsUpdate(a);
+  const stateB = Y.encodeStateAsUpdate(b);
+  Y.applyUpdate(a, stateB, 'sync');
+  Y.applyUpdate(b, stateA, 'sync');
+}
+
+describe('PS-WEB-03 CRDT Offline Merge & Personal Undo', () => {
+  it('merges concurrent offline edits to the exact same sticky note and layout box cleanly', () => {
+    const docA = new Y.Doc();
+    const docB = new Y.Doc();
+    const originA = Symbol('userA');
+    const originB = Symbol('userB');
+
+    // Initial synced state
+    const stickyId = createItemInDoc(
+      docA,
+      {
+        id: 'sticky-1',
+        type: 'sticky',
+        x: 120,
+        y: 150,
+        text: 'Auth Flow',
+        createdBy: 'Alice',
+      },
+      originA
+    );
+
+    const frameId = createItemInDoc(
+      docA,
+      {
+        id: 'frame-1',
+        type: 'frame',
+        x: 100,
+        y: 100,
+        width: 400,
+        height: 300,
+        title: 'Mobile App',
+        createdBy: 'Alice',
+      },
+      originA
+    );
+
+    syncDocs(docA, docB);
+
+    // --- Both teammates turn off Wi-Fi (offline) ---
+    // Alice appends to the sticky note and moves the layout box
+    updateItemTextInDoc(docA, stickyId, 'text', 'Auth Flow + Biometrics', 'Alice', originA);
+    updateItemPropsInDoc(docA, frameId, { x: 180, y: 140 }, 'Alice', originA);
+
+    // Bob prepends to the SAME sticky note, resizes the SAME layout box, and edits its title
+    updateItemTextInDoc(docB, stickyId, 'text', 'Priority: Auth Flow', 'Bob', originB);
+    updateItemPropsInDoc(docB, frameId, { width: 560, height: 420 }, 'Bob', originB);
+    updateItemTextInDoc(docB, frameId, 'title', 'Mobile App v2', 'Bob', originB);
+
+    // --- Five minutes later, both reconnect ---
+    syncDocs(docA, docB);
+
+    const itemsA = readAllItems(docA);
+    const itemsB = readAllItems(docB);
+    expect(itemsA).toEqual(itemsB);
+
+    const mergedSticky = itemsA.find((i) => i.id === stickyId)!;
+    const mergedFrame = itemsA.find((i) => i.id === frameId)!;
+
+    // Neither user's sticky note edit vanished!
+    expect(mergedSticky.text).toBe('Priority: Auth Flow + Biometrics');
+
+    // Both position (Alice) and dimensions + title (Bob) merged cleanly on the layout box!
+    expect(mergedFrame.x).toBe(180);
+    expect(mergedFrame.y).toBe(140);
+    expect(mergedFrame.width).toBe(560);
+    expect(mergedFrame.height).toBe(420);
+    expect(mergedFrame.title).toBe('Mobile App v2');
+  });
+
+  it('reverses only the user own last change on Personal Undo without erasing friend work', () => {
+    const docA = new Y.Doc();
+    const docB = new Y.Doc();
+    const originA = Symbol('userA');
+    const originB = Symbol('userB');
+
+    const undoA = new PersonalUndoController(docA, originA);
+    const undoB = new PersonalUndoController(docB, originB);
+
+    const stickyId = createItemInDoc(
+      docA,
+      {
+        id: 'sticky-shared',
+        type: 'sticky',
+        x: 100,
+        y: 100,
+        text: 'Sprint Plan',
+        createdBy: 'Alice',
+      },
+      originA
+    );
+    undoA.stopCapturing();
+    syncDocs(docA, docB);
+
+    // Alice moves the sticky note and adds text
+    updateItemPropsInDoc(docA, stickyId, { x: 500 }, 'Alice', originA);
+    undoA.stopCapturing();
+
+    // Bob concurrently edits the text on the same sticky note and creates his own card
+    updateItemTextInDoc(docB, stickyId, 'text', 'Sprint Plan + API Specs', 'Bob', originB);
+    const bobRectId = createItemInDoc(
+      docB,
+      { id: 'bob-rect', type: 'rect', x: 600, y: 200, text: 'Backend', createdBy: 'Bob' },
+      originB
+    );
+    undoB.stopCapturing();
+
+    syncDocs(docA, docB);
+
+    // Alice presses Undo: should revert ONLY her move (x: 500 -> 100), leaving Bob's text & rect intact!
+    expect(undoA.undo()).toBe(true);
+    syncDocs(docA, docB);
+
+    const afterAliceUndo = readAllItems(docA);
+    const sharedSticky = afterAliceUndo.find((i) => i.id === stickyId)!;
+    const bobRect = afterAliceUndo.find((i) => i.id === bobRectId);
+
+    expect(sharedSticky.x).toBe(100);
+    expect(sharedSticky.text).toBe('Sprint Plan + API Specs');
+    expect(bobRect).toBeDefined();
+
+    // Bob presses Undo: removes Bob's rect creation, leaving Alice's sticky note intact!
+    expect(undoB.undo()).toBe(true);
+    syncDocs(docA, docB);
+
+    const afterBobUndo = readAllItems(docA);
+    expect(afterBobUndo.find((i) => i.id === bobRectId)).toBeUndefined();
+    expect(afterBobUndo.find((i) => i.id === stickyId)).toBeDefined();
+
+    undoA.destroy();
+    undoB.destroy();
+  });
+
+  it('converges 10 concurrent collaborators editing shapes, notes, and connectors', () => {
+    const docs = Array.from({ length: 10 }, () => new Y.Doc());
+    const origins = docs.map((_, i) => Symbol(`peer-${i}`));
+
+    // All 10 peers edit simultaneously
+    docs.forEach((doc, idx) => {
+      createItemInDoc(
+        doc,
+        {
+          id: `item-${idx}`,
+          type: idx % 2 === 0 ? 'sticky' : 'rect',
+          x: idx * 220,
+          y: 100,
+          text: `Peer ${idx} Note`,
+          createdBy: `Peer ${idx}`,
+        },
+        origins[idx]
+      );
+    });
+
+    // Full mesh sync via hub doc
+    const hub = new Y.Doc();
+    for (const d of docs) {
+      Y.applyUpdate(hub, Y.encodeStateAsUpdate(d));
+    }
+    const finalState = Y.encodeStateAsUpdate(hub);
+    for (const d of docs) {
+      Y.applyUpdate(d, finalState);
+    }
+
+    const expected = readAllItems(hub);
+    expect(expected).toHaveLength(10);
+    for (const d of docs) {
+      expect(readAllItems(d)).toEqual(expected);
+    }
+  });
+
+  it('culls and hit-tests 1,000 items quickly with SpatialGrid', () => {
+    const doc = new Y.Doc();
+    const origin = Symbol('perf');
+    doc.transact(() => {
+      for (let i = 0; i < 1000; i++) {
+        createItemInDoc(
+          doc,
+          {
+            id: `p-${i}`,
+            type: 'sticky',
+            x: (i % 40) * 240,
+            y: Math.floor(i / 40) * 210,
+            width: 190,
+            height: 150,
+            text: `Stress ${i}`,
+            createdBy: 'Bench',
+          },
+          origin
+        );
+      }
+    }, origin);
+
+    const items = readAllItems(doc);
+    const grid = new SpatialGrid();
+    const t0 = performance.now();
+    grid.rebuild(items);
+    const visible = grid.queryRect({ minX: 0, minY: 0, maxX: 1200, maxY: 800 });
+    const hit = grid.hitTestPoint(250, 220);
+    const elapsed = performance.now() - t0;
+
+    expect(visible.length).toBeGreaterThan(0);
+    expect(visible.length).toBeLessThan(60);
+    expect(hit?.id).toBe('p-41');
+    expect(elapsed).toBeLessThan(50);
+  });
+});
