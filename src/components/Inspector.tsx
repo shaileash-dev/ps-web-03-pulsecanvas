@@ -1,6 +1,6 @@
 import React from 'react';
 import { ArrowDownToLine, ArrowUpToLine, Trash2 } from 'lucide-react';
-import { CanvasItemSnapshot } from '../crdt/docSchema';
+import { CanvasItemSnapshot, TaskPriority, TaskStatus } from '../crdt/docSchema';
 
 interface InspectorProps {
   selectedItems: CanvasItemSnapshot[];
@@ -102,6 +102,49 @@ export const Inspector: React.FC<InspectorProps> = ({
             ))}
           </div>
         </div>
+      )}
+
+      {primary.type !== 'connector' && primary.type !== 'frame' && (
+        <>
+          <div className="inspector-section">
+            <div className="inspector-label">Task Status</div>
+            <select
+              className="inspector-select"
+              value={primary.status}
+              onChange={(e) => applyToAll({ status: e.target.value as TaskStatus })}
+            >
+              <option value="todo">To Do</option>
+              <option value="in_progress">In Progress</option>
+              <option value="done">Done</option>
+            </select>
+          </div>
+
+          <div className="inspector-section">
+            <div className="inspector-label">Priority</div>
+            <div className="size-row">
+              {(['low', 'medium', 'high'] as TaskPriority[]).map((p) => (
+                <button
+                  key={p}
+                  className={`size-pill ${primary.priority === p ? 'size-pill-active' : ''}`}
+                  onClick={() => applyToAll({ priority: p })}
+                >
+                  {p[0].toUpperCase() + p.slice(1)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="inspector-section">
+            <div className="inspector-label">Assigned Person</div>
+            <input
+              className="inspector-input"
+              value={primary.assignee}
+              placeholder="Unassigned..."
+              maxLength={28}
+              onChange={(e) => applyToAll({ assignee: e.target.value })}
+            />
+          </div>
+        </>
       )}
 
       <div className="inspector-section">

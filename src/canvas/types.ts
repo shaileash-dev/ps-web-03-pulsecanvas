@@ -1,5 +1,7 @@
 import { AnchorSide, CanvasItemSnapshot } from '../crdt/docSchema';
 
+export type WorkspaceMode = 'canvas' | 'kanban' | 'table' | 'mindmap';
+
 export type ToolType =
   | 'select'
   | 'pan'

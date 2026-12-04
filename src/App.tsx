@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CanvasEngine } from './canvas/CanvasEngine';
-import { RenderStats, ToolType, Viewport } from './canvas/types';
+import { RenderStats, ToolType, Viewport, WorkspaceMode } from './canvas/types';
 import { Inspector } from './components/Inspector';
 import { JudgePanel } from './components/JudgePanel';
 import { SummaryModal } from './components/SummaryModal';
 import { Toolbar } from './components/Toolbar';
 import { TopBar } from './components/TopBar';
+import { KanbanView } from './views/KanbanView';
+import { MindMapView } from './views/MindMapView';
+import { TableView } from './views/TableView';
 import { BoardSummary, summarizeCreativeSpace } from './ai/summarizer';
 import { CanvasItemSnapshot } from './crdt/docSchema';
 import { PeerAwarenessState, StudioStore } from './crdt/studioStore';
@@ -35,6 +38,7 @@ export const App: React.FC = () => {
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryData, setSummaryData] = useState<BoardSummary | null>(null);
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('canvas');
   const [activeTool, setActiveTool] = useState<ToolType>('select');
   const [items, setItems] = useState<CanvasItemSnapshot[]>([]);
   const [peers, setPeers] = useState<PeerAwarenessState[]>([]);
@@ -176,41 +180,75 @@ export const App: React.FC = () => {
         onUndo={() => store.undo()}
         onRedo={() => store.redo()}
         onOpenSummary={() => void handleGenerateSummary()}
+        workspaceMode={workspaceMode}
+        onWorkspaceModeChange={setWorkspaceMode}
       />
 
       <main className="studio-workspace">
-        <CanvasEngine
-          store={store}
-          activeTool={activeTool}
-          onSelectTool={setActiveTool}
-          selectedIds={selectedIds}
-          onSelectedIdsChange={setSelectedIds}
-          onStatsUpdate={setStats}
-          preferredLang={preferredLang}
-          allowTranslateNetwork={syncStatus.status === 'connected'}
-          viewportRefOut={viewportRef}
-          zoomDisplayCallback={setZoom}
-        />
+        {workspaceMode === 'canvas' && (
+          <>
+            <CanvasEngine
+              store={store}
+              activeTool={activeTool}
+              onSelectTool={setActiveTool}
+              selectedIds={selectedIds}
+              onSelectedIdsChange={setSelectedIds}
+              onStatsUpdate={setStats}
+              preferredLang={preferredLang}
+              allowTranslateNetwork={syncStatus.status === 'connected'}
+              viewportRefOut={viewportRef}
+              zoomDisplayCallback={setZoom}
+            />
 
-        <Toolbar activeTool={activeTool} onSelectTool={setActiveTool} />
+            <Toolbar activeTool={activeTool} onSelectTool={setActiveTool} />
 
-        <Inspector
-          selectedItems={selectedItems}
-          onUpdateProps={(id, updates) => store.updateItemProps(id, updates)}
-          onDeleteSelected={() => {
-            store.deleteItems(selectedIds);
-            setSelectedIds([]);
-          }}
-        />
+            <Inspector
+              selectedItems={selectedItems}
+              onUpdateProps={(id, updates) => store.updateItemProps(id, updates)}
+              onDeleteSelected={() => {
+                store.deleteItems(selectedIds);
+                setSelectedIds([]);
+              }}
+            />
 
-        <JudgePanel
-          stats={stats}
-          zoom={zoom}
-          onSpawnStress={(count) => store.spawnStressTestItems(count)}
-          onRunBotBurst={() => store.runBotBurst()}
-          onResetTemplate={handleResetTemplate}
-          onClearBoard={handleClearBoard}
-        />
+            <JudgePanel
+              stats={stats}
+              zoom={zoom}
+              onSpawnStress={(count) => store.spawnStressTestItems(count)}
+              onRunBotBurst={() => store.runBotBurst()}
+              onResetTemplate={handleResetTemplate}
+              onClearBoard={handleClearBoard}
+            />
+          </>
+        )}
+
+        {workspaceMode === 'kanban' && (
+          <KanbanView
+            store={store}
+            items={items}
+            preferredLang={preferredLang}
+            allowTranslateNetwork={syncStatus.status === 'connected'}
+          />
+        )}
+
+        {workspaceMode === 'table' && (
+          <TableView
+            store={store}
+            items={items}
+            preferredLang={preferredLang}
+            allowTranslateNetwork={syncStatus.status === 'connected'}
+          />
+        )}
+
+        {workspaceMode === 'mindmap' && (
+          <MindMapView
+            store={store}
+            items={items}
+            roomName={roomName}
+            preferredLang={preferredLang}
+            allowTranslateNetwork={syncStatus.status === 'connected'}
+          />
+        )}
 
         <SummaryModal
           open={summaryOpen}

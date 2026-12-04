@@ -280,11 +280,30 @@ export function renderCanvas(params: RenderParams): void {
         ctx.textAlign = 'left';
         const lineHeight = item.fontSize * 1.35;
         let ty = item.y + 18;
-        const maxBottom = item.y + item.height - (view.translated ? 24 : 12);
+        const showMetaChip = visibleItems.length < 120 && !/^Item #\d+/.test(item.text);
+        const maxBottom = item.y + item.height - (view.translated || showMetaChip ? 28 : 12);
         for (const line of lines) {
           if (ty + lineHeight > maxBottom) break;
           ctx.fillText(line, item.x + 12, ty);
           ty += lineHeight;
+        }
+        if (showMetaChip) {
+          const statusLabel =
+            item.status === 'done' ? 'DONE' : item.status === 'in_progress' ? 'DOING' : 'TO DO';
+          const statusColor =
+            item.status === 'done' ? '#34D399' : item.status === 'in_progress' ? '#FBBF24' : '#94A3B8';
+          const metaText = item.assignee ? `${statusLabel} • ${item.assignee}` : statusLabel;
+          ctx.font = '700 10px Inter, sans-serif';
+          const mw = Math.min(item.width - 18, ctx.measureText(metaText).width + 10);
+          const mx = item.x + 8;
+          const my = item.y + item.height - 22;
+          drawRoundedRectPath(ctx, mx, my, mw, 16, 4);
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+          ctx.fill();
+          ctx.fillStyle = statusColor;
+          ctx.textBaseline = 'middle';
+          ctx.textAlign = 'left';
+          ctx.fillText(metaText, mx + 5, my + 8, mw - 10);
         }
         if (view.translated) {
           const badge = `AUTO • ${getLanguageShort(preferredLang)}`;

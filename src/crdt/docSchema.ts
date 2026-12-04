@@ -4,6 +4,10 @@ export type ItemType = 'sticky' | 'rect' | 'circle' | 'frame' | 'connector' | 't
 
 export type AnchorSide = 'top' | 'right' | 'bottom' | 'left' | 'center';
 
+export type TaskStatus = 'todo' | 'in_progress' | 'done';
+
+export type TaskPriority = 'low' | 'medium' | 'high';
+
 export interface CanvasItemSnapshot {
   id: string;
   type: ItemType;
@@ -20,6 +24,9 @@ export interface CanvasItemSnapshot {
   zIndex: number;
   text: string;
   title: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  assignee: string;
   fromId: string | null;
   fromAnchor: AnchorSide;
   toId: string | null;
@@ -46,6 +53,9 @@ export interface CreateItemInput {
   zIndex?: number;
   text?: string;
   title?: string;
+  status?: TaskStatus;
+  priority?: TaskPriority;
+  assignee?: string;
   fromId?: string | null;
   fromAnchor?: AnchorSide;
   toId?: string | null;
@@ -147,6 +157,9 @@ export function createItemInDoc(
     yItem.set('strokeWidth', input.strokeWidth ?? (input.type === 'connector' ? 2.5 : 2));
     yItem.set('fontSize', input.fontSize ?? (input.type === 'text' ? 20 : 15));
     yItem.set('zIndex', input.zIndex ?? (input.type === 'frame' ? 0 : Date.now()));
+    yItem.set('status', input.status ?? 'todo');
+    yItem.set('priority', input.priority ?? 'medium');
+    yItem.set('assignee', input.assignee ?? '');
     yItem.set('fromId', input.fromId ?? null);
     yItem.set('fromAnchor', input.fromAnchor ?? 'right');
     yItem.set('toId', input.toId ?? null);
@@ -253,6 +266,9 @@ export function readItemSnapshot(yItem: Y.Map<unknown>): CanvasItemSnapshot | nu
     zIndex: Number(yItem.get('zIndex') ?? 0),
     text: yText instanceof Y.Text ? yText.toString() : String(yText ?? ''),
     title: yTitle instanceof Y.Text ? yTitle.toString() : String(yTitle ?? ''),
+    status: (yItem.get('status') as TaskStatus) || 'todo',
+    priority: (yItem.get('priority') as TaskPriority) || 'medium',
+    assignee: String(yItem.get('assignee') ?? ''),
     fromId: (yItem.get('fromId') as string | null) ?? null,
     fromAnchor: (yItem.get('fromAnchor') as AnchorSide) ?? 'right',
     toId: (yItem.get('toId') as string | null) ?? null,

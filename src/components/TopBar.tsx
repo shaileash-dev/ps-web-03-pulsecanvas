@@ -2,14 +2,19 @@ import React, { useState } from 'react';
 import {
   Check,
   Copy,
+  GitBranch,
+  Kanban,
   Languages,
+  LayoutGrid,
   Redo2,
   Sparkles,
+  Table2,
   Undo2,
   Users,
   Wifi,
   WifiOff,
 } from 'lucide-react';
+import { WorkspaceMode } from '../canvas/types';
 import { PeerAwarenessState } from '../crdt/studioStore';
 import { SyncStatusSnapshot } from '../crdt/syncProvider';
 import { UndoState } from '../crdt/undoManager';
@@ -29,7 +34,16 @@ interface TopBarProps {
   onUndo: () => void;
   onRedo: () => void;
   onOpenSummary: () => void;
+  workspaceMode: WorkspaceMode;
+  onWorkspaceModeChange: (mode: WorkspaceMode) => void;
 }
+
+const MODE_BUTTONS: Array<{ id: WorkspaceMode; label: string; icon: React.ReactNode }> = [
+  { id: 'canvas', label: 'Canvas', icon: <LayoutGrid size={13} /> },
+  { id: 'kanban', label: 'Kanban', icon: <Kanban size={13} /> },
+  { id: 'table', label: 'Table', icon: <Table2 size={13} /> },
+  { id: 'mindmap', label: 'Mind Map', icon: <GitBranch size={13} /> },
+];
 
 export const TopBar: React.FC<TopBarProps> = ({
   roomName,
@@ -45,6 +59,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onUndo,
   onRedo,
   onOpenSummary,
+  workspaceMode,
+  onWorkspaceModeChange,
 }) => {
   const [copied, setCopied] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
@@ -104,6 +120,23 @@ export const TopBar: React.FC<TopBarProps> = ({
           >
             <Redo2 size={16} />
           </button>
+        </div>
+
+        <div className="mode-switcher" role="tablist" aria-label="PulseMorph Workspace Mode">
+          {MODE_BUTTONS.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="tab"
+              aria-selected={workspaceMode === m.id}
+              className={`mode-btn ${workspaceMode === m.id ? 'mode-btn-active' : ''}`}
+              onClick={() => onWorkspaceModeChange(m.id)}
+              title={`Switch to ${m.label} Mode (same live CRDT data)`}
+            >
+              {m.icon}
+              <span>{m.label}</span>
+            </button>
+          ))}
         </div>
 
         <button

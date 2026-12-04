@@ -220,4 +220,39 @@ describe('PS-WEB-03 CRDT Offline Merge & Personal Undo', () => {
     expect(hit?.id).toBe('p-41');
     expect(elapsed).toBeLessThan(50);
   });
+
+  it('merges PulseMorph task status, priority, and assignee edits across offline peers', () => {
+    const docA = new Y.Doc();
+    const docB = new Y.Doc();
+    const originA = Symbol('kanban-peer');
+    const originB = Symbol('table-peer');
+
+    const cardId = createItemInDoc(
+      docA,
+      {
+        id: 'morph-1',
+        type: 'sticky',
+        x: 50,
+        y: 50,
+        text: 'Build PulseMorph',
+        status: 'todo',
+        priority: 'low',
+        assignee: '',
+        createdBy: 'Alice',
+      },
+      originA
+    );
+    syncDocs(docA, docB);
+
+    // Offline edits in two different modes: Alice moves card to Done in Kanban, Bob sets High priority + Assignee in Table
+    updateItemPropsInDoc(docA, cardId, { status: 'done' }, 'Alice', originA);
+    updateItemPropsInDoc(docB, cardId, { priority: 'high', assignee: 'Bob' }, 'Bob', originB);
+
+    syncDocs(docA, docB);
+
+    const finalItem = readAllItems(docA).find((i) => i.id === cardId)!;
+    expect(finalItem.status).toBe('done');
+    expect(finalItem.priority).toBe('high');
+    expect(finalItem.assignee).toBe('Bob');
+  });
 });
