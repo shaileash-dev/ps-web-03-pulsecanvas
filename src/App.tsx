@@ -23,12 +23,12 @@ function getRoomFromUrl(): string {
 
 export const App: React.FC = () => {
   const [roomName] = useState<string>(() => getRoomFromUrl());
-  const store = useMemo(() => new StudioStore(roomName), [roomName]);
+  const [store, setStore] = useState<StudioStore | null>(null);
 
-  const [userName, setUserName] = useState(store.userProfile.name);
+  const [userName, setUserName] = useState('');
   const [activeTool, setActiveTool] = useState<ToolType>('select');
-  const [items, setItems] = useState<CanvasItemSnapshot[]>(() => store.getItems());
-  const [peers, setPeers] = useState<PeerAwarenessState[]>(() => store.getPeers());
+  const [items, setItems] = useState<CanvasItemSnapshot[]>([]);
+  const [peers, setPeers] = useState<PeerAwarenessState[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [zoom, setZoom] = useState<number>(0.92);
   const [stats, setStats] = useState<RenderStats>({
@@ -55,19 +55,23 @@ export const App: React.FC = () => {
   const viewportRef = useRef<Viewport>({ x: 120, y: 80, zoom: 0.92 });
 
   useEffect(() => {
-    const unsubItems = store.subscribeItems(setItems);
-    const unsubPeers = store.subscribePeers(setPeers);
-    const unsubSync = store.subscribeSyncStatus(setSyncStatus);
-    const unsubUndo = store.subscribeUndo(setUndoState);
+    const nextStore = new StudioStore(roomName);
+    setStore(nextStore);
+    setUserName(nextStore.userProfile.name);
+
+    const unsubItems = nextStore.subscribeItems(setItems);
+    const unsubPeers = nextStore.subscribePeers(setPeers);
+    const unsubSync = nextStore.subscribeSyncStatus(setSyncStatus);
+    const unsubUndo = nextStore.subscribeUndo(setUndoState);
 
     // Seed starter board once if room is brand new after initial local/server load
     const seedTimer = window.setTimeout(() => {
-      const meta = store.doc.getMap('meta');
-      if (store.getItems().length === 0 && !meta.get('seeded')) {
-        store.doc.transact(() => {
+      const meta = nextStore.doc.getMap('meta');
+      if (nextStore.getItems().length === 0 && !meta.get('seeded')) {
+        nextStore.doc.transact(() => {
           meta.set('seeded', true);
-        }, store.localOrigin);
-        store.seedStarterTemplate();
+        }, nextStore.localOrigin);
+        nextStore.seedStarterTemplate();
       }
     }, 650);
 
@@ -77,9 +81,9 @@ export const App: React.FC = () => {
       unsubPeers();
       unsubSync();
       unsubUndo();
-      store.destroy();
+      nextStore.destroy();
     };
-  }, [store]);
+  }, [roomName]);
 
   const selectedItems = useMemo(() => {
     const set = new Set(selectedIds);
@@ -89,25 +93,31 @@ export const App: React.FC = () => {
   const handleUserNameChange = useCallback(
     (name: string) => {
       setUserName(name);
-      store.setUserName(name || 'Anonymous');
+      store?.setUserName(name || 'Anonymous');
     },
     [store]
   );
 
   const handleToggleOffline = useCallback(() => {
-    store.setOffline(!syncStatus.manualOffline);
+    store?.setOffline(!syncStatus.manualOffline);
   }, [store, syncStatus.manualOffline]);
 
   const handleResetTemplate = useCallback(() => {
+    if (!store) return;
     store.clearBoard();
     store.seedStarterTemplate();
     setSelectedIds([]);
   }, [store]);
 
   const handleClearBoard = useCallback(() => {
+    if (!store) return;
     store.clearBoard();
     setSelectedIds([]);
   }, [store]);
+
+  if (!store) {
+    return <div className="app-shell" />;
+  }
 
   return (
     <div className="app-shell">
