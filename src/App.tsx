@@ -86,6 +86,11 @@ export const App: React.FC = () => {
 
   const viewportRef = useRef<Viewport>({ x: 120, y: 80, zoom: 0.92 });
   const canvasControlsRef = useRef<CanvasControls | null>(null);
+  const preferredLangRef = useRef<string>(preferredLang);
+
+  useEffect(() => {
+    preferredLangRef.current = preferredLang;
+  }, [preferredLang]);
 
   useEffect(() => {
     if (!session) {
@@ -98,7 +103,7 @@ export const App: React.FC = () => {
       { ...defaultProfile, name: session.userName || defaultProfile.name },
       session.authToken
     );
-    nextStore.setUserLanguage(preferredLang);
+    nextStore.setUserLanguage(preferredLangRef.current);
     setStore(nextStore);
     setUserName(nextStore.userProfile.name);
 
@@ -201,7 +206,10 @@ export const App: React.FC = () => {
     setConvertingPen(true);
     try {
       const targetStrokes = matchedClusters.flatMap((cl) => cl.strokes);
-      const recognized = await recognizePenClusters(targetStrokes, syncStatus.status === 'connected');
+      const recognized = await recognizePenClusters(
+        targetStrokes,
+        syncStatus.status === 'connected'
+      );
       if (recognized.length === 0) return;
 
       const createdIds: string[] = [];

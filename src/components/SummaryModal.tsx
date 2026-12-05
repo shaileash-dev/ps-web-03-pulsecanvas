@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -44,6 +44,21 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
   onClose,
 }) => {
   const [copied, setCopied] = useState(false);
+  const modalRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    modalRef.current?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -56,14 +71,24 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
 
   return (
     <div className="summary-backdrop" onClick={onClose}>
-      <div className="summary-modal" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={modalRef}
+        tabIndex={-1}
+        className="summary-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="summary-modal-title"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="summary-header">
           <div className="summary-title-group">
             <div className="summary-icon">
               <ClashElixirSvg size={20} />
             </div>
             <div>
-              <div className="summary-title">AI Creative Space Summary</div>
+              <div id="summary-modal-title" className="summary-title">
+                AI Creative Space Summary
+              </div>
               <div className="summary-subtitle">
                 {summary?.mode === 'ai-llm' ? 'LLM Synthesis' : 'Spatial & Graph Analysis'}
                 {preferredLang !== 'off' ? ` • ${getLanguageShort(preferredLang)}` : ''}
@@ -92,7 +117,12 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
               <RefreshCw size={14} className={loading ? 'spin-anim' : ''} />
               <span>Refresh</span>
             </button>
-            <button type="button" className="summary-close-btn" onClick={onClose} aria-label="Close">
+            <button
+              type="button"
+              className="summary-close-btn"
+              onClick={onClose}
+              aria-label="Close"
+            >
               <X size={16} />
             </button>
           </div>

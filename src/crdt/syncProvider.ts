@@ -247,7 +247,10 @@ export class YjsWebSocketProvider {
       this.emitStatus();
       return;
     }
-    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+    if (
+      this.ws &&
+      (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)
+    ) {
       return;
     }
 
@@ -299,7 +302,10 @@ export class YjsWebSocketProvider {
         if (encoding.length(encoder) > 1) {
           ws.send(encoding.toUint8Array(encoder));
         }
-        if (syncMessageType === syncProtocol.messageYjsSyncStep2 || syncMessageType === syncProtocol.messageYjsUpdate) {
+        if (
+          syncMessageType === syncProtocol.messageYjsSyncStep2 ||
+          syncMessageType === syncProtocol.messageYjsUpdate
+        ) {
           this.synced = true;
           this.pendingOfflineOps = 0;
           this.lastSyncedAt = Date.now();

@@ -92,7 +92,15 @@ describe('AI Creative Space Summarizer', () => {
 
     const frameId = createItemInDoc(
       doc,
-      { type: 'frame', x: 0, y: 0, width: 600, height: 400, title: 'Whiteboard Ideas', createdBy: 'Alice' },
+      {
+        type: 'frame',
+        x: 0,
+        y: 0,
+        width: 600,
+        height: 400,
+        title: 'Whiteboard Ideas',
+        createdBy: 'Alice',
+      },
       origin
     );
 
@@ -167,7 +175,12 @@ describe('AI Creative Space Summarizer', () => {
 
     // Feed recognized text into buildLocalBoardSummary and verify integration
     const withTranscribed = [
-      { ...offlineRecognized[0], text: 'FIX API SYNC', source: 'ocr-local' as const, confidence: 88 },
+      {
+        ...offlineRecognized[0],
+        text: 'FIX API SYNC',
+        source: 'ocr-local' as const,
+        confidence: 88,
+      },
       offlineRecognized[1],
     ];
     const summary = buildLocalBoardSummary(items, withTranscribed);
@@ -176,16 +189,22 @@ describe('AI Creative Space Summarizer', () => {
     expect(summary.stats.penNotes).toBe(2);
     expect(summary.handwrittenNotes).toHaveLength(2);
     expect(summary.handwrittenNotes[0].frameTitle).toBe('Whiteboard Ideas');
-    expect(summary.sections.find((s) => s.frameId === frameId)?.items.some((i) => i.text === 'FIX API SYNC')).toBe(
-      true
-    );
+    expect(
+      summary.sections
+        .find((s) => s.frameId === frameId)
+        ?.items.some((i) => i.text === 'FIX API SYNC')
+    ).toBe(true);
     expect(summary.actionItems).toContain('Ink note: FIX API SYNC');
     expect(summary.markdown).toContain('## Handwritten Pen Notes');
     expect(cleanRecognizedOcrText('|~_', 10)).toBe('');
     expect(cleanRecognizedOcrText('FIX API\n', 82)).toBe('FIX API');
 
     // Converting legible handwriting cluster into a crisp canvas 'text' item keeps it in AI Summary
-    const placement = computeLegibleTextPlacement(withTranscribed[0], clusters[0].strokes, '#FFE36E');
+    const placement = computeLegibleTextPlacement(
+      withTranscribed[0],
+      clusters[0].strokes,
+      '#FFE36E'
+    );
     expect(placement.fontSize).toBeGreaterThanOrEqual(20);
     expect(placement.width).toBeGreaterThanOrEqual(120);
 
@@ -205,11 +224,15 @@ describe('AI Creative Space Summarizer', () => {
       },
       origin
     );
-    const itemsAfterConvert = readAllItems(doc).filter((i) => !clusters[0].strokeIds.includes(i.id));
-    const afterSummary = buildLocalBoardSummary(itemsAfterConvert, [offlineRecognized[1]]);
-    expect(afterSummary.sections.find((s) => s.frameId === frameId)?.items.some((i) => i.id === textId && i.text === 'FIX API SYNC')).toBe(
-      true
+    const itemsAfterConvert = readAllItems(doc).filter(
+      (i) => !clusters[0].strokeIds.includes(i.id)
     );
+    const afterSummary = buildLocalBoardSummary(itemsAfterConvert, [offlineRecognized[1]]);
+    expect(
+      afterSummary.sections
+        .find((s) => s.frameId === frameId)
+        ?.items.some((i) => i.id === textId && i.text === 'FIX API SYNC')
+    ).toBe(true);
     expect(afterSummary.actionItems).toContain('FIX API SYNC');
   });
 });

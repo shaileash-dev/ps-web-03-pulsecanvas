@@ -32,7 +32,11 @@ describe('Multi-Format Summary & Board Exporters', () => {
     expect(txt).toContain('Launch <MVP> & Sync');
 
     const jsonStr = buildExportJsonPayload(summary, items, 'sprint-room');
-    const parsed = JSON.parse(jsonStr) as { room: string; items: unknown[]; summary: { stats: { stickies: number } } };
+    const parsed = JSON.parse(jsonStr) as {
+      room: string;
+      items: unknown[];
+      summary: { stats: { stickies: number } };
+    };
     expect(parsed.room).toBe('sprint-room');
     expect(parsed.items).toHaveLength(1);
     expect(parsed.summary.stats.stickies).toBe(1);

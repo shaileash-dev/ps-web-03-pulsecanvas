@@ -116,11 +116,7 @@ export function patchYText(yText: Y.Text, nextValue: string): void {
   }
 }
 
-export function createItemInDoc(
-  doc: Y.Doc,
-  input: CreateItemInput,
-  origin: unknown
-): string {
+export function createItemInDoc(doc: Y.Doc, input: CreateItemInput, origin: unknown): string {
   const id = input.id ?? createItemId();
   const items = getItemsMap(doc);
 
@@ -130,8 +126,14 @@ export function createItemInDoc(
     yItem.set('type', input.type);
     yItem.set('x', input.x);
     yItem.set('y', input.y);
-    yItem.set('width', input.width ?? (input.type === 'frame' ? 420 : input.type === 'sticky' ? 210 : 180));
-    yItem.set('height', input.height ?? (input.type === 'frame' ? 320 : input.type === 'sticky' ? 190 : 120));
+    yItem.set(
+      'width',
+      input.width ?? (input.type === 'frame' ? 420 : input.type === 'sticky' ? 210 : 180)
+    );
+    yItem.set(
+      'height',
+      input.height ?? (input.type === 'frame' ? 320 : input.type === 'sticky' ? 190 : 120)
+    );
     yItem.set('x2', input.x2 ?? input.x + 160);
     yItem.set('y2', input.y2 ?? input.y + 80);
     yItem.set(
@@ -281,7 +283,10 @@ export function combineContentOntoTargets(
       if (
         existingNormalized === snippet ||
         existingNormalized.endsWith(`\n${snippet}`) ||
-        existingNormalized.split('\n').map((l) => l.trim()).includes(snippet)
+        existingNormalized
+          .split('\n')
+          .map((l) => l.trim())
+          .includes(snippet)
       ) {
         continue;
       }
@@ -349,4 +354,33 @@ export function readAllItems(doc: Y.Doc): CanvasItemSnapshot[] {
   });
   result.sort((a, b) => a.zIndex - b.zIndex || a.id.localeCompare(b.id));
   return result;
+}
+
+/** Returns true if the given world center point falls inside a layout frame. */
+export function isCenterInsideFrame(
+  cx: number,
+  cy: number,
+  frame: Pick<CanvasItemSnapshot, 'x' | 'y' | 'width' | 'height'>
+): boolean {
+  return (
+    cx >= frame.x && cx <= frame.x + frame.width && cy >= frame.y && cy <= frame.y + frame.height
+  );
+}
+
+/** Returns true if an item's geometric center falls inside the specified layout frame. */
+export function isItemInsideFrame(item: CanvasItemSnapshot, frame: CanvasItemSnapshot): boolean {
+  return isCenterInsideFrame(item.x + item.width / 2, item.y + item.height / 2, frame);
+}
+
+/** Finds the enclosing layout frame title for an item, or null if standalone. */
+export function findContainingFrameName(
+  item: CanvasItemSnapshot,
+  frames: CanvasItemSnapshot[]
+): string | null {
+  for (const frame of frames) {
+    if (isItemInsideFrame(item, frame)) {
+      return frame.title || 'Layout Box';
+    }
+  }
+  return null;
 }

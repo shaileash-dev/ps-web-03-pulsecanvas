@@ -112,10 +112,46 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
     if (!ctx) return;
 
     const nodes = [
-      { x: 0.14, y: 0.22, vx: 0.00018, vy: 0.00012, w: 136, h: 78, fill: '#FEF08A', text: 'Town Hall Plan' },
-      { x: 0.78, y: 0.24, vx: -0.00015, vy: 0.00014, w: 138, h: 78, fill: '#BAE6FD', text: 'Offline War CRDT' },
-      { x: 0.2, y: 0.76, vx: 0.00014, vy: -0.00016, w: 132, h: 78, fill: '#BBF7D0', text: 'Chief Undo' },
-      { x: 0.76, y: 0.75, vx: -0.00016, vy: -0.00013, w: 140, h: 78, fill: '#DDD6FE', text: '4x War Modes' },
+      {
+        x: 0.14,
+        y: 0.22,
+        vx: 0.00018,
+        vy: 0.00012,
+        w: 136,
+        h: 78,
+        fill: '#FEF08A',
+        text: 'Town Hall Plan',
+      },
+      {
+        x: 0.78,
+        y: 0.24,
+        vx: -0.00015,
+        vy: 0.00014,
+        w: 138,
+        h: 78,
+        fill: '#BAE6FD',
+        text: 'Offline War CRDT',
+      },
+      {
+        x: 0.2,
+        y: 0.76,
+        vx: 0.00014,
+        vy: -0.00016,
+        w: 132,
+        h: 78,
+        fill: '#BBF7D0',
+        text: 'Chief Undo',
+      },
+      {
+        x: 0.76,
+        y: 0.75,
+        vx: -0.00016,
+        vy: -0.00013,
+        w: 140,
+        h: 78,
+        fill: '#DDD6FE',
+        text: '4x War Modes',
+      },
     ];
 
     const cursors = [
@@ -311,7 +347,9 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
               <ClashShieldSvg size={42} className="clash-hero-shield-sm" />
               <div>
                 <div className="lobby-brand-name">PulseCanvas Clan Hall</div>
-                <div className="lobby-brand-sub">Forge a password-locked War Room or join an active Clan</div>
+                <div className="lobby-brand-sub">
+                  Forge a password-locked War Room or join an active Clan
+                </div>
               </div>
             </div>
             <div className="lobby-header-actions">
@@ -409,7 +447,9 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                     <KeyRound size={12} /> Room Password
                   </label>
                   <span className="lobby-opt-hint">
-                    {mode === 'create' ? 'Optional (leave blank for open room)' : 'Required if room is locked'}
+                    {mode === 'create'
+                      ? 'Optional (leave blank for open room)'
+                      : 'Required if room is locked'}
                   </span>
                 </div>
                 <div className="lobby-pw-wrap">
@@ -419,7 +459,9 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                     className="lobby-input"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder={mode === 'create' ? 'Set a room password...' : 'Enter room password...'}
+                    placeholder={
+                      mode === 'create' ? 'Set a room password...' : 'Enter room password...'
+                    }
                     maxLength={64}
                   />
                   <button

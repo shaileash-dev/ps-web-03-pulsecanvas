@@ -1246,7 +1246,8 @@ body,
 .summary-flow-item {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
-  color: #7dd3fc;
+  color: #0369a1;
+  font-weight: 700;
 }
 
 @keyframes spin {
@@ -3109,8 +3110,8 @@ body,
 
 .audio-btn-muted {
   background: transparent;
-  color: #a68b67;
-  opacity: 0.72;
+  color: #e7cda6;
+  opacity: 0.9;
 }
 
 .audio-btn-muted:hover {
@@ -3120,4 +3121,110 @@ body,
 
 .audio-label {
   letter-spacing: 0.03em;
+}
+
+/* Accessibility: WCAG focus visibility & parchment contrast */
+:where(button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2.5px solid #ffe36e;
+  outline-offset: 2px;
+}
+
+.canvas-element:focus-visible {
+  outline: 2.5px solid #ffe36e;
+  outline-offset: -3px;
+}
+
+.summary-modal :where(button, input, select):focus-visible,
+.lobby-card :where(button, input, select):focus-visible,
+.inspector :where(button, input, select):focus-visible,
+.table-wrapper :where(button, input, select):focus-visible {
+  outline: 2.5px solid #9a3412;
+  outline-offset: 2px;
+}
+
+.summary-modal .summary-type-pill {
+  background: #e6d1ad;
+  color: #3d210a;
+  font-weight: 800;
+}
+
+.perf-sub {
+  color: #e2e8f0;
+}
+
+.kanban-card-text {
+  color: #2c1808;
+  font-weight: 600;
+}
+
+.kanban-card-frame {
+  color: #593518;
+}
+
+.kanban-card-type {
+  background: #e6d1ad;
+  color: #3d210a;
+}
+
+.kanban-delete-btn {
+  color: #6b4623;
+}
+
+.kanban-delete-btn:hover {
+  color: #b91c1c;
+}
+
+.kanban-col-count {
+  background: rgba(34, 18, 6, 0.55);
+  color: #ffe36e;
+}
+
+.kanban-add-btn {
+  border-color: #a87b42;
+  background: rgba(255, 249, 236, 0.72);
+  color: #3d210a;
+}
+
+.kanban-add-btn:hover {
+  border-color: #9a3412;
+  background: #fff3d1;
+  color: #9a3412;
+}
+
+.kanban-assignee-wrap {
+  background: #efe2c6;
+  color: #3d210a;
+  border: 1px solid #c29a5e;
+}
+
+.kanban-assignee-input {
+  color: #2c1808;
+}
+
+.kanban-assignee-input::placeholder {
+  color: #6b4623;
+}
+
+.kanban-status-select {
+  background: #fff9ec;
+  color: #2c1808;
+  border-color: #b88e52;
+}
+
+.kanban-card .priority-high {
+  background: #fee2e2;
+  border-color: #dc2626;
+  color: #991b1b;
+}
+
+.kanban-card .priority-medium {
+  background: #fef3c7;
+  border-color: #d97706;
+  color: #92400e;
+}
+
+.kanban-card .priority-low {
+  background: #dcfce7;
+  border-color: #16a34a;
+  color: #166534;
 }

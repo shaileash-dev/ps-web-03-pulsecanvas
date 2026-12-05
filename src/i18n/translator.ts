@@ -241,11 +241,7 @@ class TranslationManager {
       : { text: originalText, translated: false };
   }
 
-  private async fetchTranslation(
-    key: string,
-    text: string,
-    targetLang: string
-  ): Promise<void> {
+  private async fetchTranslation(key: string, text: string, targetLang: string): Promise<void> {
     try {
       const resp = await fetch('/api/translate', {
         method: 'POST',

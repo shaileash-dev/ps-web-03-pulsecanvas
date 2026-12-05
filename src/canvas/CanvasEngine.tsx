@@ -1,9 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { HelpCircle, Layers } from 'lucide-react';
 import {
   clusterPenStrokes,
   computeLegibleTextPlacement,
   recognizePenClusters,
+  warmupPenOcr,
 } from '../ai/handwriting';
 import { clashAudio } from '../audio/clashAudio';
 import { AnchorSide, CanvasItemSnapshot } from '../crdt/docSchema';
@@ -15,6 +16,25 @@ import { TextEditorOverlay } from '../components/TextEditorOverlay';
 
 const PEN_COLORS = ['#38BDF8', '#34D399', '#FACC15', '#FB7185', '#A78BFA', '#F8FAFC'];
 const PEN_WIDTHS = [2, 4, 7];
+
+type CreatableToolType = 'sticky' | 'rect' | 'circle' | 'frame' | 'text';
+
+const TOOL_ITEM_DEFAULTS: Record<
+  CreatableToolType,
+  { w: number; h: number; fill?: string; stroke?: string; text?: string; title?: string }
+> = {
+  sticky: { w: 210, h: 180, fill: '#FEF08A', stroke: '#EAB308', text: 'New Idea' },
+  rect: { w: 190, h: 120, fill: '#1E293B', stroke: '#818CF8', text: 'Component' },
+  circle: { w: 140, h: 140, fill: '#0F766E', stroke: '#2DD4BF', text: 'Node' },
+  frame: { w: 440, h: 320, fill: 'rgba(30, 41, 59, 0.45)', stroke: '#64748B', title: 'Layout Box' },
+  text: { w: 220, h: 48, fill: 'transparent', stroke: '#F8FAFC', text: 'Heading' },
+};
+
+function isCreatableTool(tool: ToolType): tool is CreatableToolType {
+  return (
+    tool === 'sticky' || tool === 'rect' || tool === 'circle' || tool === 'frame' || tool === 'text'
+  );
+}
 
 export interface CanvasControls {
   zoomBy: (factor: number) => void;
@@ -143,6 +163,11 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
   const pendingInkIdsRef = useRef<Set<string>>(new Set());
   const autoInkTimerRef = useRef<number | null>(null);
   const [showShortcuts, setShowShortcuts] = useState<boolean>(false);
+  const activeToolRef = useRef<ToolType>(activeTool);
+
+  useEffect(() => {
+    activeToolRef.current = activeTool;
+  }, [activeTool]);
 
   useEffect(() => {
     autoInkToTextRef.current = autoInkToText;
@@ -154,11 +179,12 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
   }, [autoInkToText]);
 
   useEffect(() => {
+    const pendingInkIds = pendingInkIdsRef.current;
     return () => {
       if (autoInkTimerRef.current !== null) {
         window.clearTimeout(autoInkTimerRef.current);
       }
-      pendingInkIdsRef.current.clear();
+      pendingInkIds.clear();
     };
   }, [store]);
 
@@ -183,21 +209,47 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
   }, [allowTranslateNetwork]);
 
   useEffect(() => {
+    if (activeTool === 'pen' && autoInkToText && allowTranslateNetwork) {
+      warmupPenOcr();
+    }
     if (activeTool !== 'eraser') {
       eraserCursorRef.current = null;
     }
-  }, [activeTool]);
+  }, [activeTool, autoInkToText, allowTranslateNetwork]);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const editingIdRef = useRef<string | null>(null);
   const [, setOverlayTick] = useState(0);
 
-  const editingItem = editingId ? itemsRef.current.find((i) => i.id === editingId) ?? null : null;
+  const editingItem = editingId ? (itemsRef.current.find((i) => i.id === editingId) ?? null) : null;
 
   useEffect(() => {
     editingIdRef.current = editingId;
     store.setEditingId(editingId);
   }, [editingId, store]);
+
+  const createToolItemAt = useCallback(
+    (tool: CreatableToolType, worldX: number, worldY: number) => {
+      const cfg = TOOL_ITEM_DEFAULTS[tool];
+      const newId = store.createItem({
+        type: tool,
+        x: Math.round(worldX - cfg.w / 2),
+        y: Math.round(worldY - cfg.h / 2),
+        width: cfg.w,
+        height: cfg.h,
+        fill: cfg.fill,
+        stroke: cfg.stroke,
+        text: cfg.text,
+        title: cfg.title,
+      });
+      store.stopUndoCapturing();
+      clashAudio.playPlace();
+      onSelectedIdsChange([newId]);
+      onSelectTool('select');
+      setEditingId(newId);
+    },
+    [store, onSelectedIdsChange, onSelectTool]
+  );
 
   useEffect(() => {
     selectedSetRef.current = new Set(selectedIds);
@@ -242,7 +294,10 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
         const items = itemsRef.current;
         if (!container || items.length === 0) return;
         const byId = spatialRef.current.getByIdMap();
-        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        let minX = Infinity,
+          minY = Infinity,
+          maxX = -Infinity,
+          maxY = -Infinity;
         for (const it of items) {
           const b = getItemBounds(it, byId);
           minX = Math.min(minX, b.minX);
@@ -256,7 +311,10 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
         const bh = Math.max(100, maxY - minY);
         const w = container.clientWidth;
         const h = container.clientHeight;
-        const nextZoom = Math.min(1.5, Math.max(0.15, Math.min((w - pad * 2) / bw, (h - pad * 2) / bh)));
+        const nextZoom = Math.min(
+          1.5,
+          Math.max(0.15, Math.min((w - pad * 2) / bw, (h - pad * 2) / bh))
+        );
         const centerX = (minX + maxX) / 2;
         const centerY = (minY + maxY) / 2;
         viewportRef.current = {
@@ -313,7 +371,10 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT')) {
+      if (
+        target &&
+        (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.tagName === 'SELECT')
+      ) {
         return;
       }
 
@@ -327,7 +388,10 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
         if (store.undo()) clashAudio.playUndo();
         return;
       }
-      if ((mod && e.key.toLowerCase() === 'z' && e.shiftKey) || (mod && e.key.toLowerCase() === 'y')) {
+      if (
+        (mod && e.key.toLowerCase() === 'z' && e.shiftKey) ||
+        (mod && e.key.toLowerCase() === 'y')
+      ) {
         e.preventDefault();
         if (store.redo()) clashAudio.playUndo();
         return;
@@ -349,8 +413,87 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
         return;
       }
 
+      if (e.key === 'Enter' && !mod && !e.altKey) {
+        if (editingIdRef.current) return;
+        const tool = activeToolRef.current;
+        if (isCreatableTool(tool)) {
+          e.preventDefault();
+          const container = containerRef.current;
+          const cw = container ? container.clientWidth : 960;
+          const ch = container ? container.clientHeight : 640;
+          const vp = viewportRef.current;
+          const worldX = (cw / 2 - vp.x) / vp.zoom;
+          const worldY = (ch / 2 - vp.y) / vp.zoom;
+          createToolItemAt(tool, worldX, worldY);
+          return;
+        }
+        if (tool === 'select' && selectedSetRef.current.size === 1) {
+          const [selectedId] = Array.from(selectedSetRef.current);
+          const item = itemsRef.current.find((i) => i.id === selectedId);
+          if (item && item.type !== 'connector' && item.type !== 'pen') {
+            e.preventDefault();
+            setEditingId(selectedId);
+            return;
+          }
+        }
+      }
+
+      if (
+        e.key === 'ArrowLeft' ||
+        e.key === 'ArrowRight' ||
+        e.key === 'ArrowUp' ||
+        e.key === 'ArrowDown'
+      ) {
+        if (target && target !== document.body && target !== canvasRef.current) {
+          return;
+        }
+        e.preventDefault();
+        const step = e.shiftKey ? 48 : 16;
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        if (selectedSetRef.current.size > 0) {
+          const moves: Array<{ id: string; x: number; y: number; x2?: number; y2?: number }> = [];
+          for (const id of selectedSetRef.current) {
+            const it = itemsRef.current.find((item) => item.id === id);
+            if (it) {
+              moves.push({
+                id,
+                x: it.x + dx,
+                y: it.y + dy,
+                ...(it.type === 'connector' ? { x2: it.x2 + dx, y2: it.y2 + dy } : {}),
+              });
+            }
+          }
+          if (moves.length > 0) {
+            store.batchMoveItems(moves);
+            store.stopUndoCapturing();
+          }
+        } else {
+          const panStep = e.shiftKey ? 120 : 48;
+          const pdx = e.key === 'ArrowLeft' ? panStep : e.key === 'ArrowRight' ? -panStep : 0;
+          const pdy = e.key === 'ArrowUp' ? panStep : e.key === 'ArrowDown' ? -panStep : 0;
+          viewportRef.current = {
+            ...viewportRef.current,
+            x: viewportRef.current.x + pdx,
+            y: viewportRef.current.y + pdy,
+          };
+          if (viewportRefOut) viewportRefOut.current = viewportRef.current;
+          setOverlayTick((n) => n + 1);
+        }
+        return;
+      }
+
       if (!mod && !e.altKey) {
         switch (e.key.toLowerCase()) {
+          case '=':
+          case '+':
+            e.preventDefault();
+            controlsRefOut?.current?.zoomBy(1.15);
+            break;
+          case '-':
+            e.preventDefault();
+            controlsRefOut?.current?.zoomBy(1 / 1.15);
+            break;
           case 'v':
             onSelectTool('select');
             break;
@@ -402,7 +545,15 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [store, onSelectedIdsChange, onSelectTool, zoomDisplayCallback]);
+  }, [
+    store,
+    onSelectedIdsChange,
+    onSelectTool,
+    zoomDisplayCallback,
+    createToolItemAt,
+    controlsRefOut,
+    viewportRefOut,
+  ]);
 
   // High-DPI ResizeObserver + 60 FPS requestAnimationFrame render loop
   useEffect(() => {
@@ -580,31 +731,8 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
     }
 
     // Creation tools
-    if (activeTool === 'sticky' || activeTool === 'rect' || activeTool === 'circle' || activeTool === 'frame' || activeTool === 'text') {
-      const defaults: Record<string, { w: number; h: number; fill?: string; stroke?: string; text?: string; title?: string }> = {
-        sticky: { w: 210, h: 180, fill: '#FEF08A', stroke: '#EAB308', text: 'New Idea' },
-        rect: { w: 190, h: 120, fill: '#1E293B', stroke: '#818CF8', text: 'Component' },
-        circle: { w: 140, h: 140, fill: '#0F766E', stroke: '#2DD4BF', text: 'Node' },
-        frame: { w: 440, h: 320, fill: 'rgba(30, 41, 59, 0.45)', stroke: '#64748B', title: 'Layout Box' },
-        text: { w: 220, h: 48, fill: 'transparent', stroke: '#F8FAFC', text: 'Heading' },
-      };
-      const cfg = defaults[activeTool];
-      const newId = store.createItem({
-        type: activeTool,
-        x: Math.round(world.x - cfg.w / 2),
-        y: Math.round(world.y - cfg.h / 2),
-        width: cfg.w,
-        height: cfg.h,
-        fill: cfg.fill,
-        stroke: cfg.stroke,
-        text: cfg.text,
-        title: cfg.title,
-      });
-      store.stopUndoCapturing();
-      clashAudio.playPlace();
-      onSelectedIdsChange([newId]);
-      onSelectTool('select');
-      setEditingId(newId);
+    if (isCreatableTool(activeTool)) {
+      createToolItemAt(activeTool, world.x, world.y);
       return;
     }
 
@@ -636,7 +764,11 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
     }
 
     if (activeTool === 'connector') {
-      const snap = spatialRef.current.findSnapAnchor(world.x, world.y, 26 / viewportRef.current.zoom);
+      const snap = spatialRef.current.findSnapAnchor(
+        world.x,
+        world.y,
+        26 / viewportRef.current.zoom
+      );
       const startX = snap ? snap.x : world.x;
       const startY = snap ? snap.y : world.y;
       dragModeRef.current = {
@@ -758,7 +890,11 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
     }
 
     if (activeTool === 'connector') {
-      const snap = spatialRef.current.findSnapAnchor(world.x, world.y, 26 / viewportRef.current.zoom);
+      const snap = spatialRef.current.findSnapAnchor(
+        world.x,
+        world.y,
+        26 / viewportRef.current.zoom
+      );
       hoveredAnchorRef.current = snap ? { x: snap.x, y: snap.y } : null;
     } else {
       hoveredAnchorRef.current = null;
@@ -870,7 +1006,10 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
 
     if (drag.kind === 'pen') {
       const last = drag.points[drag.points.length - 1];
-      if (!last || Math.hypot(world.x - last[0], world.y - last[1]) >= 3 / viewportRef.current.zoom) {
+      if (
+        !last ||
+        Math.hypot(world.x - last[0], world.y - last[1]) >= 3 / viewportRef.current.zoom
+      ) {
         drag.points.push([world.x, world.y]);
       }
       return;
@@ -964,7 +1103,10 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
     } else if (drag.kind === 'pen') {
       const pts = drag.points;
       if (pts.length >= 2) {
-        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        let minX = Infinity,
+          minY = Infinity,
+          maxX = -Infinity,
+          maxY = -Infinity;
         for (const [px, py] of pts) {
           if (px < minX) minX = px;
           if (py < minY) minY = py;
@@ -1009,12 +1151,14 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
               if (matchedClusters.length === 0) return;
 
               const targetStrokes = matchedClusters.flatMap((cl) => cl.strokes);
+              setMergeNotice('Reading handwriting...');
               const recognized = await recognizePenClusters(
                 targetStrokes,
                 allowTranslateNetworkRef.current
               );
               // Abort cleanly if user kept drawing before OCR returned
               if (dragModeRef.current.kind === 'pen' || pendingInkIdsRef.current.size > 0) {
+                setMergeNotice(null);
                 for (const id of batchIds) pendingInkIdsRef.current.add(id);
                 return;
               }
@@ -1022,7 +1166,10 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
               const legible = recognized.filter(
                 (n) => n.source !== 'shape-fallback' && n.text.trim().length > 0
               );
-              if (legible.length === 0) return;
+              if (legible.length === 0) {
+                setMergeNotice(null);
+                return;
+              }
 
               const currentIds = new Set(itemsRef.current.map((it) => it.id));
               const labels: string[] = [];
@@ -1063,7 +1210,7 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
                 }, 3800);
               }
             })();
-          }, 1050);
+          }, 1800);
         }
       }
     } else if (drag.kind === 'eraser') {
@@ -1129,6 +1276,9 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
     <div ref={containerRef} className="canvas-container">
       <canvas
         ref={canvasRef}
+        tabIndex={0}
+        role="application"
+        aria-label="Interactive collaborative whiteboard canvas. Select a tool and press Enter to place an item at the center, use Arrow keys to move selected items or pan, and press Plus or Minus to zoom."
         className={`canvas-element ${cursorClass}`}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -1163,6 +1313,8 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
                 style={{ backgroundColor: c }}
                 onClick={() => setPenColor(c)}
                 title={`Ink ${c}`}
+                aria-label={`Select ink color ${c}`}
+                aria-pressed={penColor === c}
               />
             ))}
           </div>
@@ -1175,6 +1327,8 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
                 className={`pen-width-btn ${penWidth === w ? 'pen-width-active' : ''}`}
                 onClick={() => setPenWidth(w)}
                 title={`${w}px stroke`}
+                aria-label={`${w}px stroke width`}
+                aria-pressed={penWidth === w}
               >
                 <span
                   className="pen-width-dot"
@@ -1205,36 +1359,68 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
 
       <div className="overlap-hud">
         {mergeNotice && (
-          <div className="overlap-toast">
+          <div className="overlap-toast" role="status" aria-live="polite">
             <span>{mergeNotice}</span>
-            <button
-              type="button"
-              className="overlap-toast-undo"
-              onClick={() => {
-                store.undo();
-                setMergeNotice(null);
-              }}
-            >
-              Undo
-            </button>
+            {!mergeNotice.endsWith('...') && (
+              <button
+                type="button"
+                className="overlap-toast-undo"
+                onClick={() => {
+                  store.undo();
+                  setMergeNotice(null);
+                }}
+              >
+                Undo
+              </button>
+            )}
           </div>
         )}
         {showShortcuts && (
-          <div className="shortcuts-popover">
+          <div className="shortcuts-popover" role="region" aria-label="Keyboard shortcuts">
             <div className="shortcuts-title">Quick Shortcuts</div>
             <div className="shortcuts-grid">
-              <span><kbd>V</kbd> Select</span>
-              <span><kbd>H</kbd> Pan</span>
-              <span><kbd>S</kbd> Sticky</span>
-              <span><kbd>R</kbd> Card</span>
-              <span><kbd>O</kbd> Circle</span>
-              <span><kbd>F</kbd> Frame</span>
-              <span><kbd>C</kbd> Arrow</span>
-              <span><kbd>P</kbd> Pen</span>
-              <span><kbd>E</kbd> Eraser</span>
-              <span><kbd>T</kbd> Text</span>
-              <span><kbd>Space</kbd> Hold Pan</span>
-              <span><kbd>0</kbd> Reset 100%</span>
+              <span>
+                <kbd>V</kbd> Select
+              </span>
+              <span>
+                <kbd>H</kbd> Pan
+              </span>
+              <span>
+                <kbd>S</kbd> Sticky
+              </span>
+              <span>
+                <kbd>R</kbd> Card
+              </span>
+              <span>
+                <kbd>O</kbd> Circle
+              </span>
+              <span>
+                <kbd>F</kbd> Frame
+              </span>
+              <span>
+                <kbd>C</kbd> Arrow
+              </span>
+              <span>
+                <kbd>P</kbd> Pen
+              </span>
+              <span>
+                <kbd>E</kbd> Eraser
+              </span>
+              <span>
+                <kbd>T</kbd> Text
+              </span>
+              <span>
+                <kbd>Enter</kbd> Create / Edit
+              </span>
+              <span>
+                <kbd>Arrows</kbd> Move / Pan
+              </span>
+              <span>
+                <kbd>Space</kbd> Hold Pan
+              </span>
+              <span>
+                <kbd>0</kbd> Reset 100%
+              </span>
             </div>
           </div>
         )}
@@ -1243,6 +1429,7 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
             type="button"
             className={`overlap-toggle-btn ${autoCombineOverlap ? 'overlap-toggle-on' : ''}`}
             onClick={() => setAutoCombineOverlap((v) => !v)}
+            aria-pressed={autoCombineOverlap}
             title="When ON, overlaying a sticky note or shape onto other shapes adds its content onto them"
           >
             <Layers size={14} />
@@ -1252,6 +1439,7 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
             type="button"
             className={`overlap-toggle-btn shortcuts-btn ${showShortcuts ? 'overlap-toggle-on' : ''}`}
             onClick={() => setShowShortcuts((v) => !v)}
+            aria-expanded={showShortcuts}
             title="View keyboard shortcuts"
           >
             <HelpCircle size={14} />

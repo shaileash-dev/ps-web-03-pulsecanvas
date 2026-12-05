@@ -1,5 +1,16 @@
 import React, { useState } from 'react';
-import { Activity, Bot, ChevronDown, ChevronUp, Flame, Maximize2, Minus, Plus, RotateCcw, Trash } from 'lucide-react';
+import {
+  Activity,
+  Bot,
+  ChevronDown,
+  ChevronUp,
+  Flame,
+  Maximize2,
+  Minus,
+  Plus,
+  RotateCcw,
+  Trash,
+} from 'lucide-react';
 import { RenderStats } from '../canvas/types';
 
 interface JudgePanelProps {
@@ -29,8 +40,7 @@ export const JudgePanel: React.FC<JudgePanelProps> = ({
 }) => {
   const [expanded, setExpanded] = useState(false);
 
-  const fpsColor =
-    stats.fps >= 55 ? 'fps-good' : stats.fps >= 35 ? 'fps-warn' : 'fps-bad';
+  const fpsColor = stats.fps >= 55 ? 'fps-good' : stats.fps >= 35 ? 'fps-warn' : 'fps-bad';
 
   return (
     <div className="judge-hud">
@@ -38,19 +48,19 @@ export const JudgePanel: React.FC<JudgePanelProps> = ({
         <div className="judge-drawer">
           <div className="judge-drawer-title">Live Stress & CRDT Test Bench</div>
           <div className="judge-actions">
-            <button className="judge-btn" onClick={() => onSpawnStress(500)}>
+            <button type="button" className="judge-btn" onClick={() => onSpawnStress(500)}>
               <Flame size={14} className="text-amber" />
               <span>+500 Items Stress Test</span>
             </button>
-            <button className="judge-btn" onClick={onRunBotBurst}>
+            <button type="button" className="judge-btn" onClick={onRunBotBurst}>
               <Bot size={14} className="text-sky" />
               <span>Simulate Teammates</span>
             </button>
-            <button className="judge-btn" onClick={onResetTemplate}>
+            <button type="button" className="judge-btn" onClick={onResetTemplate}>
               <RotateCcw size={14} className="text-emerald" />
               <span>Reset Starter Board</span>
             </button>
-            <button className="judge-btn judge-btn-danger" onClick={onClearBoard}>
+            <button type="button" className="judge-btn judge-btn-danger" onClick={onClearBoard}>
               <Trash size={14} />
               <span>Clear</span>
             </button>
@@ -75,7 +85,13 @@ export const JudgePanel: React.FC<JudgePanelProps> = ({
         </div>
         <div className="divider-v-sm" />
         <div className="perf-zoom-group">
-          <button type="button" className="zoom-mini-btn" onClick={onZoomOut} title="Zoom Out">
+          <button
+            type="button"
+            className="zoom-mini-btn"
+            onClick={onZoomOut}
+            title="Zoom Out (-)"
+            aria-label="Zoom out"
+          >
             <Minus size={12} />
           </button>
           <button
@@ -83,21 +99,37 @@ export const JudgePanel: React.FC<JudgePanelProps> = ({
             className="zoom-pct-btn"
             onClick={onResetZoom}
             title="Reset Zoom to 100% (Shortcut: 0)"
+            aria-label={`Reset zoom to 100 percent, currently ${Math.round(zoom * 100)} percent`}
           >
             {Math.round(zoom * 100)}%
           </button>
-          <button type="button" className="zoom-mini-btn" onClick={onZoomIn} title="Zoom In">
+          <button
+            type="button"
+            className="zoom-mini-btn"
+            onClick={onZoomIn}
+            title="Zoom In (+)"
+            aria-label="Zoom in"
+          >
             <Plus size={12} />
           </button>
-          <button type="button" className="zoom-fit-btn" onClick={onFitBoard} title="Fit All Items">
+          <button
+            type="button"
+            className="zoom-fit-btn"
+            onClick={onFitBoard}
+            title="Fit All Items"
+            aria-label="Fit all board items in view"
+          >
             <Maximize2 size={11} />
             <span>Fit</span>
           </button>
         </div>
         <button
+          type="button"
           className="perf-toggle"
           onClick={() => setExpanded((e) => !e)}
           title="Toggle Demo & Stress Test Controls"
+          aria-expanded={expanded}
+          aria-label="Toggle live stress and CRDT test bench"
         >
           {expanded ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
         </button>

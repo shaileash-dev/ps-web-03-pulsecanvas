@@ -1,11 +1,20 @@
-import http from 'node:http';
-import { WebSocketServer, WebSocket } from 'ws';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { WebSocket } from 'ws';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import * as syncProtocol from 'y-protocols/sync';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
-import { createItemInDoc, readAllItems, updateItemTextInDoc } from '../crdt/docSchema';
+import { createSyncServer, SyncServerHandle } from '../../server/sync-server';
+import {
+  createItemInDoc,
+  readAllItems,
+  updateItemPropsInDoc,
+  updateItemTextInDoc,
+} from '../crdt/docSchema';
+import { PersonalUndoController } from '../crdt/undoManager';
 
 const MESSAGE_SYNC = 0;
 
@@ -56,67 +65,38 @@ function connectClient(url: string, doc: Y.Doc): Promise<{ ws: WebSocket; close:
   });
 }
 
+async function waitForCondition(check: () => boolean, timeoutMs = 4000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (check()) return;
+    await new Promise((r) => setTimeout(r, 40));
+  }
+  throw new Error(`Condition not met within ${timeoutMs}ms`);
+}
+
 describe('Real WebSocket Yjs Sync Integration', () => {
-  let server: http.Server;
-  let wss: WebSocketServer;
-  let port = 0;
-  const serverDoc = new Y.Doc();
-  const conns = new Set<WebSocket>();
+  let tmpDataDir: string;
+  let tmpDistDir: string;
+  let handle: SyncServerHandle;
+  let wsUrlBase: string;
 
   beforeAll(async () => {
-    serverDoc.on('update', (update: Uint8Array, origin: unknown) => {
-      const encoder = encoding.createEncoder();
-      encoding.writeVarUint(encoder, MESSAGE_SYNC);
-      syncProtocol.writeUpdate(encoder, update);
-      const payload = encoding.toUint8Array(encoder);
-      for (const c of conns) {
-        if (c !== origin && c.readyState === WebSocket.OPEN) {
-          c.send(payload);
-        }
-      }
+    tmpDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pc-ws-data-'));
+    tmpDistDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pc-ws-dist-'));
+    const srv = createSyncServer({
+      port: 0,
+      host: '127.0.0.1',
+      dataDir: tmpDataDir,
+      distDir: tmpDistDir,
     });
-
-    server = http.createServer();
-    wss = new WebSocketServer({ server });
-    wss.on('connection', (ws) => {
-      conns.add(ws);
-      const encoder = encoding.createEncoder();
-      encoding.writeVarUint(encoder, MESSAGE_SYNC);
-      syncProtocol.writeSyncStep1(encoder, serverDoc);
-      ws.send(encoding.toUint8Array(encoder));
-
-      ws.on('message', (raw) => {
-        const data = raw instanceof Uint8Array ? raw : new Uint8Array(Buffer.from(raw as ArrayBuffer));
-        const decoder = decoding.createDecoder(data);
-        const msgType = decoding.readVarUint(decoder);
-        if (msgType === MESSAGE_SYNC) {
-          const out = encoding.createEncoder();
-          encoding.writeVarUint(out, MESSAGE_SYNC);
-          syncProtocol.readSyncMessage(decoder, out, serverDoc, ws);
-          if (encoding.length(out) > 1 && ws.readyState === WebSocket.OPEN) {
-            ws.send(encoding.toUint8Array(out));
-          }
-        }
-      });
-
-      ws.on('close', () => conns.delete(ws));
-    });
-
-    await new Promise<void>((resolve) => {
-      server.listen(0, '127.0.0.1', () => {
-        const addr = server.address();
-        if (addr && typeof addr === 'object') {
-          port = addr.port;
-        }
-        resolve();
-      });
-    });
+    handle = await srv.start();
+    wsUrlBase = `ws://127.0.0.1:${handle.port}`;
   });
 
   afterAll(async () => {
-    for (const c of conns) c.close();
-    await new Promise<void>((resolve) => wss.close(() => resolve()));
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await handle.close();
+    fs.rmSync(tmpDataDir, { recursive: true, force: true });
+    fs.rmSync(tmpDistDir, { recursive: true, force: true });
   });
 
   it('syncs live, survives offline edits on both peers, and merges on reconnect over WebSocket', async () => {
@@ -125,8 +105,8 @@ describe('Real WebSocket Yjs Sync Integration', () => {
     const originA = Symbol('A');
     const originB = Symbol('B');
 
-    let clientA = await connectClient(`ws://127.0.0.1:${port}/ws/room-test`, docA);
-    let clientB = await connectClient(`ws://127.0.0.1:${port}/ws/room-test`, docB);
+    let clientA = await connectClient(`${wsUrlBase}/ws/room-offline-test`, docA);
+    let clientB = await connectClient(`${wsUrlBase}/ws/room-offline-test`, docB);
 
     const stickyId = createItemInDoc(
       docA,
@@ -134,8 +114,7 @@ describe('Real WebSocket Yjs Sync Integration', () => {
       originA
     );
 
-    await new Promise((r) => setTimeout(r, 120));
-    expect(readAllItems(docB).find((i) => i.id === stickyId)?.text).toBe('App Plan');
+    await waitForCondition(() => readAllItems(docB).some((i) => i.id === stickyId));
 
     // Both clients disconnect (offline)
     clientA.close();
@@ -147,18 +126,161 @@ describe('Real WebSocket Yjs Sync Integration', () => {
     updateItemTextInDoc(docB, stickyId, 'text', 'Urgent: App Plan', 'B', originB);
 
     // Reconnect both clients
-    clientA = await connectClient(`ws://127.0.0.1:${port}/ws/room-test`, docA);
-    clientB = await connectClient(`ws://127.0.0.1:${port}/ws/room-test`, docB);
+    clientA = await connectClient(`${wsUrlBase}/ws/room-offline-test`, docA);
+    clientB = await connectClient(`${wsUrlBase}/ws/room-offline-test`, docB);
 
-    await new Promise((r) => setTimeout(r, 150));
-
-    const textA = readAllItems(docA).find((i) => i.id === stickyId)?.text;
-    const textB = readAllItems(docB).find((i) => i.id === stickyId)?.text;
-
-    expect(textA).toBe('Urgent: App Plan + Offline Sync');
-    expect(textB).toBe('Urgent: App Plan + Offline Sync');
+    await waitForCondition(
+      () =>
+        readAllItems(docA).find((i) => i.id === stickyId)?.text ===
+          'Urgent: App Plan + Offline Sync' &&
+        readAllItems(docB).find((i) => i.id === stickyId)?.text ===
+          'Urgent: App Plan + Offline Sync'
+    );
 
     clientA.close();
     clientB.close();
+  });
+
+  it('synchronizes 10 concurrent users, handles offline disconnect/reconnect, and preserves Personal Undo over real WebSockets', async () => {
+    const clients: Array<{
+      doc: Y.Doc;
+      origin: symbol;
+      undo: PersonalUndoController;
+      conn: { ws: WebSocket; close: () => void };
+    }> = [];
+
+    const roomUrl = `${wsUrlBase}/ws/room-ten-users`;
+    for (let idx = 0; idx < 10; idx++) {
+      const doc = new Y.Doc();
+      const origin = Symbol(`user-${idx}`);
+      const undo = new PersonalUndoController(doc, origin);
+      const conn = await connectClient(roomUrl, doc);
+      clients.push({ doc, origin, undo, conn });
+    }
+
+    try {
+      // All 10 users concurrently create sticky notes and shapes
+      for (let idx = 0; idx < 10; idx++) {
+        const c = clients[idx];
+        createItemInDoc(
+          c.doc,
+          {
+            id: `ten-user-item-${idx}`,
+            type: idx % 2 === 0 ? 'sticky' : 'rect',
+            x: 100 + idx * 140,
+            y: 120,
+            text: `Item by User ${idx}`,
+            createdBy: `User-${idx}`,
+          },
+          c.origin
+        );
+        c.undo.stopCapturing();
+      }
+
+      // Disconnect User 3 temporarily, perform an offline move, then reconnect
+      clients[3].conn.close();
+      await new Promise((r) => setTimeout(r, 40));
+      updateItemPropsInDoc(
+        clients[3].doc,
+        'ten-user-item-3',
+        { x: 999, y: 420 },
+        'User-3',
+        clients[3].origin
+      );
+      clients[3].undo.stopCapturing();
+      clients[3].conn = await connectClient(roomUrl, clients[3].doc);
+
+      await waitForCondition(() =>
+        clients.every((c) => {
+          const items = readAllItems(c.doc);
+          const moved = items.find((i) => i.id === 'ten-user-item-3');
+          return items.length === 10 && moved?.x === 999 && moved?.y === 420;
+        })
+      );
+
+      // Personal Undo by User 0 only removes/reverts User 0's item while preserving Users 1..9
+      expect(clients[0].undo.undo()).toBe(true);
+      await waitForCondition(() =>
+        clients.every((c) => {
+          const items = readAllItems(c.doc);
+          return items.length === 9 && !items.some((i) => i.id === 'ten-user-item-0');
+        })
+      );
+    } finally {
+      for (const c of clients) {
+        c.conn.close();
+        c.undo.destroy();
+      }
+    }
+  });
+
+  it('persists room Yjs state to disk and restores it across server restart (1,000-item snapshot)', async () => {
+    const persistDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pc-persist-data-'));
+    const persistDistDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pc-persist-dist-'));
+
+    try {
+      const srv1 = createSyncServer({
+        port: 0,
+        host: '127.0.0.1',
+        dataDir: persistDataDir,
+        distDir: persistDistDir,
+      });
+      const h1 = await srv1.start();
+
+      const writerDoc = new Y.Doc();
+      const writerOrigin = Symbol('writer');
+      const writerConn = await connectClient(
+        `ws://127.0.0.1:${h1.port}/ws/room-persist-1k`,
+        writerDoc
+      );
+
+      writerDoc.transact(() => {
+        for (let i = 0; i < 1000; i++) {
+          createItemInDoc(
+            writerDoc,
+            {
+              id: `persist-${i}`,
+              type: 'sticky',
+              x: (i % 40) * 220,
+              y: Math.floor(i / 40) * 190,
+              text: `Note ${i}`,
+              createdBy: 'Bench',
+            },
+            writerOrigin
+          );
+        }
+      }, writerOrigin);
+
+      await new Promise((r) => setTimeout(r, 150));
+      writerConn.close();
+      await h1.close();
+
+      // Start second server pointing at same data directory
+      const srv2 = createSyncServer({
+        port: 0,
+        host: '127.0.0.1',
+        dataDir: persistDataDir,
+        distDir: persistDistDir,
+      });
+      const h2 = await srv2.start();
+      const readerDoc = new Y.Doc();
+      const readerConn = await connectClient(
+        `ws://127.0.0.1:${h2.port}/ws/room-persist-1k`,
+        readerDoc
+      );
+
+      try {
+        await waitForCondition(() => readAllItems(readerDoc).length === 1000, 6000);
+        const restored = readAllItems(readerDoc);
+        expect(restored).toHaveLength(1000);
+        expect(restored.some((i) => i.id === 'persist-999' && i.text === 'Note 999')).toBe(true);
+      } finally {
+        readerConn.close();
+        await h2.close();
+      }
+    } finally {
+      fs.rmSync(persistDataDir, { recursive: true, force: true });
+      fs.rmSync(persistDistDir, { recursive: true, force: true });
+    }
   });
 });

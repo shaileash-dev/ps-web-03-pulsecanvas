@@ -30,6 +30,7 @@ export interface RecognizedPenNote {
 const recognitionCache = new Map<string, RecognizedPenNote>();
 
 interface TesseractWorkerLike {
+  setParameters: (params: Record<string, string>) => Promise<unknown>;
   recognize: (image: string) => Promise<{ data?: { text?: string; confidence?: number } }>;
 }
 
@@ -39,14 +40,30 @@ async function getOcrWorker(): Promise<TesseractWorkerLike> {
   if (!ocrWorkerPromise) {
     ocrWorkerPromise = (async () => {
       const mod = await import('tesseract.js');
-      const worker = await mod.createWorker('eng');
-      return worker as unknown as TesseractWorkerLike;
+      const worker = (await mod.createWorker('eng')) as unknown as TesseractWorkerLike;
+      await worker.setParameters({
+        tessedit_char_whitelist:
+          "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,!?-:/+&()'",
+        tessedit_pageseg_mode: '7', // Treat isolated cluster crop as a single text line
+      });
+      return worker;
     })().catch((err) => {
       ocrWorkerPromise = null;
       throw err;
     });
   }
   return ocrWorkerPromise;
+}
+
+/**
+ * Pre-warms the client-side Tesseract WASM + traineddata worker when the Pen tool
+ * is activated so first-stroke recognition doesn't stall behind initial CDN load.
+ */
+export function warmupPenOcr(): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  void getOcrWorker().catch(() => {
+    // ignore background warmup errors offline
+  });
 }
 
 function areStrokesRelated(a: CanvasItemSnapshot, b: CanvasItemSnapshot): boolean {
@@ -63,8 +80,9 @@ function areStrokesRelated(a: CanvasItemSnapshot, b: CanvasItemSnapshot): boolea
   const refH = Math.max(24, Math.max(a.height, b.height));
 
   // Same visual line / word letters or overlapping accents (dots, crossbars, underlines)
-  const closeOverlap = gapX <= 26 && gapY <= 28;
-  const sameLineWord = gapX <= Math.max(58, refH * 1.15) && Math.abs(aCy - bCy) <= Math.max(38, refH * 0.85);
+  const closeOverlap = gapX <= 30 && gapY <= 32;
+  const sameLineWord =
+    gapX <= Math.max(84, refH * 1.65) && Math.abs(aCy - bCy) <= Math.max(44, refH * 0.9);
   return closeOverlap || sameLineWord;
 }
 
@@ -178,13 +196,14 @@ export function classifyOfflineSketch(cluster: PenCluster): string {
  * Renders a pen stroke cluster onto an upscaled dark-ink-on-white PNG canvas
  * so Vision LLMs and OCR engines read bright neon strokes cleanly.
  */
-export function renderClusterToPngDataUrl(cluster: PenCluster): string | null {
+export function renderClusterToPngDataUrl(cluster: PenCluster, strokeFactor = 1): string | null {
   if (typeof document === 'undefined') return null;
 
-  const scale = Math.max(2, Math.min(3.5, 220 / Math.max(24, cluster.height)));
-  const pad = 36;
-  const outW = Math.min(1400, Math.max(140, Math.round(cluster.width * scale + pad * 2)));
-  const outH = Math.min(900, Math.max(120, Math.round(cluster.height * scale + pad * 2)));
+  const scale = Math.max(2, Math.min(3.5, 210 / Math.max(28, cluster.height)));
+  const pad = 44;
+  const innerH = cluster.height * scale;
+  const outW = Math.min(1600, Math.max(160, Math.round(cluster.width * scale + pad * 2)));
+  const outH = Math.min(960, Math.max(140, Math.round(innerH + pad * 2)));
 
   const canvas = document.createElement('canvas');
   canvas.width = outW;
@@ -199,9 +218,12 @@ export function renderClusterToPngDataUrl(cluster: PenCluster): string | null {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
+  // Keep stroke thickness proportional to letter height so loops (a, e, o, d, p) stay open
+  const targetStrokePx = Math.max(4.5, Math.min(11, Math.round(innerH * 0.055 * strokeFactor)));
+
   for (const stroke of cluster.strokes) {
     if (stroke.points.length === 0) continue;
-    ctx.lineWidth = Math.max(6, (stroke.strokeWidth || 4) * scale * 1.25);
+    ctx.lineWidth = targetStrokePx;
 
     const pts = stroke.points.map(([nx, ny]): [number, number] => [
       pad + (stroke.x + nx * stroke.width - cluster.x) * scale,
@@ -240,8 +262,8 @@ export function cleanRecognizedOcrText(raw: string, confidence: number): string 
   if (!collapsed) return '';
   const alnumCount = (collapsed.match(/[a-zA-Z0-9]/g) ?? []).length;
   if (alnumCount === 0) return '';
-  if (alnumCount < 2 && confidence < 52) return '';
-  if (confidence > 0 && confidence < 26 && alnumCount < 4) return '';
+  if (alnumCount < 2 && confidence < 42) return '';
+  if (confidence > 0 && confidence < 16 && alnumCount < 4) return '';
   return collapsed;
 }
 
@@ -283,22 +305,48 @@ async function recognizeViaServerVision(
   return results;
 }
 
-async function recognizeViaBrowserOcr(imageDataUrl: string): Promise<{ text: string; confidence: number }> {
+async function recognizeViaBrowserOcr(
+  cluster: PenCluster,
+  primaryDataUrl: string
+): Promise<{ text: string; confidence: number }> {
   try {
     const worker = await Promise.race([
       getOcrWorker(),
-      new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error('OCR init timeout')), 7500)),
+      new Promise<never>((_, reject) =>
+        window.setTimeout(() => reject(new Error('OCR init timeout')), 20000)
+      ),
     ]);
-    const res = await Promise.race([
-      worker.recognize(imageDataUrl),
-      new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error('OCR read timeout')), 7500)),
+
+    // Pass 1: Single-line mode (best for handwritten words & short phrases)
+    await worker.setParameters({ tessedit_pageseg_mode: '7' });
+    const res1 = await Promise.race([
+      worker.recognize(primaryDataUrl),
+      new Promise<never>((_, reject) =>
+        window.setTimeout(() => reject(new Error('OCR read timeout')), 9000)
+      ),
     ]);
-    const rawText = res.data?.text ?? '';
-    const confidence = typeof res.data?.confidence === 'number' ? res.data.confidence : 0;
-    return {
-      text: cleanRecognizedOcrText(rawText, confidence),
-      confidence,
-    };
+    const conf1 = typeof res1.data?.confidence === 'number' ? res1.data.confidence : 0;
+    const text1 = cleanRecognizedOcrText(res1.data?.text ?? '', conf1);
+    if (text1 && conf1 >= 45) {
+      return { text: text1, confidence: conf1 };
+    }
+
+    // Pass 2: Multi-line uniform block (PSM 6) + thinner ink render if multi-line or low confidence
+    const thinUrl = renderClusterToPngDataUrl(cluster, 0.72) ?? primaryDataUrl;
+    await worker.setParameters({ tessedit_pageseg_mode: '6' });
+    const res2 = await Promise.race([
+      worker.recognize(thinUrl),
+      new Promise<never>((_, reject) =>
+        window.setTimeout(() => reject(new Error('OCR read timeout')), 9000)
+      ),
+    ]);
+    const conf2 = typeof res2.data?.confidence === 'number' ? res2.data.confidence : 0;
+    const text2 = cleanRecognizedOcrText(res2.data?.text ?? '', conf2);
+
+    if (text2 && (!text1 || conf2 > conf1)) {
+      return { text: text2, confidence: conf2 };
+    }
+    return { text: text1, confidence: conf1 };
   } catch {
     return { text: '', confidence: 0 };
   }
@@ -372,7 +420,7 @@ export async function recognizePenClusters(
         continue;
       }
 
-      const ocr = await recognizeViaBrowserOcr(imageDataUrl);
+      const ocr = await recognizeViaBrowserOcr(cluster, imageDataUrl);
       if (ocr.text) {
         const note: RecognizedPenNote = {
           clusterId: cluster.id,

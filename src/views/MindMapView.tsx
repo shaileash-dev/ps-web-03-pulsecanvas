@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { GitBranch, Plus } from 'lucide-react';
-import { CanvasItemSnapshot } from '../crdt/docSchema';
+import { CanvasItemSnapshot, isItemInsideFrame } from '../crdt/docSchema';
 import { StudioStore } from '../crdt/studioStore';
 import { translator } from '../i18n/translator';
 
@@ -17,12 +17,6 @@ interface BranchNode {
   children: BranchNode[];
 }
 
-function isInsideFrame(item: CanvasItemSnapshot, frame: CanvasItemSnapshot): boolean {
-  const cx = item.x + item.width / 2;
-  const cy = item.y + item.height / 2;
-  return cx >= frame.x && cx <= frame.x + frame.width && cy >= frame.y && cy <= frame.y + frame.height;
-}
-
 export const MindMapView: React.FC<MindMapViewProps> = ({
   store,
   items,
@@ -35,7 +29,9 @@ export const MindMapView: React.FC<MindMapViewProps> = ({
   const { branches, standalone } = useMemo(() => {
     const frames = items.filter((i) => i.type === 'frame');
     const connectors = items.filter((i) => i.type === 'connector');
-    const content = items.filter((i) => i.type !== 'frame' && i.type !== 'connector' && i.type !== 'pen');
+    const content = items.filter(
+      (i) => i.type !== 'frame' && i.type !== 'connector' && i.type !== 'pen'
+    );
 
     const childrenByParent = new Map<string, CanvasItemSnapshot[]>();
     const hasIncoming = new Set<string>();
@@ -65,7 +61,7 @@ export const MindMapView: React.FC<MindMapViewProps> = ({
 
     const assignedToFrame = new Set<string>();
     const frameBranches = frames.map((frame) => {
-      const inside = content.filter((it) => isInsideFrame(it, frame));
+      const inside = content.filter((it) => isItemInsideFrame(it, frame));
       for (const it of inside) assignedToFrame.add(it.id);
 
       // Roots inside the frame are items without incoming edges from inside the same frame
@@ -83,7 +79,9 @@ export const MindMapView: React.FC<MindMapViewProps> = ({
       return { frame, nodes: subNodes };
     });
 
-    const ungrouped = content.filter((it) => !assignedToFrame.has(it.id) && !hasIncoming.has(it.id));
+    const ungrouped = content.filter(
+      (it) => !assignedToFrame.has(it.id) && !hasIncoming.has(it.id)
+    );
     const standaloneNodes = ungrouped.map((it) => buildSubtree(it, new Set()));
 
     return { branches: frameBranches, standalone: standaloneNodes };
@@ -134,9 +132,7 @@ export const MindMapView: React.FC<MindMapViewProps> = ({
           <div className="mindmap-node-card" style={{ borderLeftColor: item.stroke || '#38BDF8' }}>
             <div className="mindmap-node-head">
               <span className="mindmap-type-tag">{item.type}</span>
-              <span className={`priority-badge priority-${item.priority}`}>
-                {item.priority}
-              </span>
+              <span className={`priority-badge priority-${item.priority}`}>{item.priority}</span>
               {item.assignee && <span className="mindmap-assignee">@{item.assignee}</span>}
               <button
                 type="button"
@@ -195,7 +191,8 @@ export const MindMapView: React.FC<MindMapViewProps> = ({
         <div>
           <h2 className="morph-view-title">Mind Map Mode (Connected Branches)</h2>
           <p className="morph-view-subtitle">
-            Visualizes Layout Boxes and Connectors as hierarchical branches. Click <strong>+ Branch</strong> on any node to grow your diagram.
+            Visualizes Layout Boxes and Connectors as hierarchical branches. Click{' '}
+            <strong>+ Branch</strong> on any node to grow your diagram.
           </p>
         </div>
       </div>
@@ -227,9 +224,7 @@ export const MindMapView: React.FC<MindMapViewProps> = ({
                       <Plus size={12} /> Branch
                     </button>
                   </div>
-                  <div className="mindmap-children">
-                    {nodes.map((n) => renderNodeCard(n, 1))}
-                  </div>
+                  <div className="mindmap-children">{nodes.map((n) => renderNodeCard(n, 1))}</div>
                 </div>
               );
             })}

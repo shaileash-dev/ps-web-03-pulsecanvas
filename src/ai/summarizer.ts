@@ -1,4 +1,4 @@
-import { CanvasItemSnapshot } from '../crdt/docSchema';
+import { CanvasItemSnapshot, isCenterInsideFrame, isItemInsideFrame } from '../crdt/docSchema';
 import { translator } from '../i18n/translator';
 import { RecognizedPenNote, recognizePenClusters } from './handwriting';
 
@@ -44,19 +44,6 @@ function cleanSnippet(raw: string): string {
   return raw.replace(/\s+/g, ' ').trim();
 }
 
-function isCenterInsideFrame(cx: number, cy: number, frame: CanvasItemSnapshot): boolean {
-  return (
-    cx >= frame.x &&
-    cx <= frame.x + frame.width &&
-    cy >= frame.y &&
-    cy <= frame.y + frame.height
-  );
-}
-
-function isInsideFrame(item: CanvasItemSnapshot, frame: CanvasItemSnapshot): boolean {
-  return isCenterInsideFrame(item.x + item.width / 2, item.y + item.height / 2, frame);
-}
-
 /**
  * Deterministic spatial + connector-graph analyzer that works 100% offline
  * with zero API key, grouping sticky notes & recognized handwritten pen notes
@@ -71,7 +58,9 @@ export function buildLocalBoardSummary(
   const connectors = items.filter((i) => i.type === 'connector');
   const penStrokes = items.filter((i) => i.type === 'pen');
   const shapes = items.filter((i) => i.type === 'rect' || i.type === 'circle' || i.type === 'text');
-  const contentItems = items.filter((i) => i.type !== 'frame' && i.type !== 'connector' && i.type !== 'pen');
+  const contentItems = items.filter(
+    (i) => i.type !== 'frame' && i.type !== 'connector' && i.type !== 'pen'
+  );
 
   const byId = new Map<string, CanvasItemSnapshot>();
   for (const it of items) {
@@ -82,7 +71,7 @@ export function buildLocalBoardSummary(
   const penFrameByCluster = new Map<string, string>();
   const sections: FrameSummarySection[] = frames.map((frame) => {
     const inside = contentItems
-      .filter((it) => !assignedIds.has(it.id) && isInsideFrame(it, frame))
+      .filter((it) => !assignedIds.has(it.id) && isItemInsideFrame(it, frame))
       .map((it) => {
         assignedIds.add(it.id);
         return {
@@ -96,11 +85,7 @@ export function buildLocalBoardSummary(
     for (const penNote of recognizedPenNotes) {
       if (penFrameByCluster.has(penNote.clusterId)) continue;
       if (
-        isCenterInsideFrame(
-          penNote.x + penNote.width / 2,
-          penNote.y + penNote.height / 2,
-          frame
-        )
+        isCenterInsideFrame(penNote.x + penNote.width / 2, penNote.y + penNote.height / 2, frame)
       ) {
         const frameLabel = cleanSnippet(frame.title) || 'Layout Box';
         penFrameByCluster.set(penNote.clusterId, frameLabel);
@@ -167,7 +152,10 @@ export function buildLocalBoardSummary(
       if (!cleaned || /^Item #\d+/.test(cleaned)) continue;
       const isBullet = /^[•\-*]/.test(line.trim());
       const isPriority = /priority|urgent|todo|fix|sync|auth|offline|api/i.test(cleaned);
-      if ((isBullet || isPriority || item.type === 'sticky' || item.type === 'text') && !seenActions.has(cleaned)) {
+      if (
+        (isBullet || isPriority || item.type === 'sticky' || item.type === 'text') &&
+        !seenActions.has(cleaned)
+      ) {
         seenActions.add(cleaned);
         actionItems.push(cleaned);
       }
@@ -193,7 +181,10 @@ export function buildLocalBoardSummary(
   }
   const contributors = Array.from(contributorSet);
 
-  const frameNames = sections.map((s) => `"${s.frameTitle}"`).slice(0, 3).join(', ');
+  const frameNames = sections
+    .map((s) => `"${s.frameTitle}"`)
+    .slice(0, 3)
+    .join(', ');
   const headline =
     frames.length > 0
       ? `Workspace covers ${frames.length} layout section(s): ${frameNames}`
@@ -210,14 +201,7 @@ export function buildLocalBoardSummary(
       : `Analyzed ${items.length} canvas elements (${frames.length} layout boxes, ${stickies.length} sticky notes, ${shapes.length} shapes, ${connectors.length} connectors${penSummaryClause})` +
         (contributors.length > 0 ? ` authored by ${contributors.join(', ')}.` : '.');
 
-  const mdLines: string[] = [
-    `# Creative Space Summary`,
-    ``,
-    `**${headline}**`,
-    ``,
-    overview,
-    ``,
-  ];
+  const mdLines: string[] = [`# Creative Space Summary`, ``, `**${headline}**`, ``, overview, ``];
 
   if (handwrittenNotes.length > 0) {
     mdLines.push(`## Handwritten Pen Notes`);

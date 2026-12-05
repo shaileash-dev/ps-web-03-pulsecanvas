@@ -32,10 +32,7 @@ function escapeHtml(raw: string): string {
  * Renders the full bounding box of all canvas items onto an offscreen high-DPI
  * canvas so exported PNGs and PDFs include the entire workspace cleanly.
  */
-export function captureBoardPng(
-  items: CanvasItemSnapshot[],
-  preferredLang = 'off'
-): string | null {
+export function captureBoardPng(items: CanvasItemSnapshot[], preferredLang = 'off'): string | null {
   if (typeof document === 'undefined' || items.length === 0) return null;
 
   const byId = new Map<string, CanvasItemSnapshot>();
@@ -111,7 +108,9 @@ export function formatPlainTextReport(summary: BoardSummary, roomName: string): 
     summary.overview,
     ``,
     `Stats: ${summary.stats.frames} Layout Boxes | ${summary.stats.stickies} Sticky Notes | ${summary.stats.shapes} Shapes | ${summary.stats.connectors} Connectors` +
-      (summary.stats.penStrokes > 0 ? ` | ${summary.stats.penNotes} Ink Notes (${summary.stats.penStrokes} strokes)` : ''),
+      (summary.stats.penStrokes > 0
+        ? ` | ${summary.stats.penNotes} Ink Notes (${summary.stats.penStrokes} strokes)`
+        : ''),
     ``,
   ];
 
@@ -265,10 +264,15 @@ export function buildPrintableReportHtml(
         </div>`
       : '';
 
-  const imageHtml = boardPngDataUrl
+  const safePngUrl =
+    boardPngDataUrl && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(boardPngDataUrl)
+      ? boardPngDataUrl
+      : null;
+
+  const imageHtml = safePngUrl
     ? `<div class="block">
         <h2>Creative Canvas Snapshot</h2>
-        <img src="${boardPngDataUrl}" alt="Canvas snapshot" class="board-img" />
+        <img src="${safePngUrl}" alt="Canvas snapshot" class="board-img" />
       </div>`
     : '';
 
@@ -276,6 +280,7 @@ export function buildPrintableReportHtml(
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline';" />
   <title>PulseCanvas Summary — ${escapeHtml(roomName)}</title>
   <style>
     @page { margin: 16mm; }

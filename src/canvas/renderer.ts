@@ -88,7 +88,9 @@ function drawRoundedRectPath(
 
 function isLightColor(hex: string): boolean {
   if (!hex.startsWith('#') || (hex.length !== 7 && hex.length !== 4)) return false;
-  let r = 0, g = 0, b = 0;
+  let r: number;
+  let g: number;
+  let b: number;
   if (hex.length === 7) {
     r = parseInt(hex.slice(1, 3), 16);
     g = parseInt(hex.slice(3, 5), 16);
@@ -260,8 +262,14 @@ export function renderCanvas(params: RenderParams): void {
         ctx.fillStyle = ctx.strokeStyle;
         ctx.beginPath();
         ctx.moveTo(x2, y2);
-        ctx.lineTo(x2 - headLen * Math.cos(angle - Math.PI / 6), y2 - headLen * Math.sin(angle - Math.PI / 6));
-        ctx.lineTo(x2 - headLen * Math.cos(angle + Math.PI / 6), y2 - headLen * Math.sin(angle + Math.PI / 6));
+        ctx.lineTo(
+          x2 - headLen * Math.cos(angle - Math.PI / 6),
+          y2 - headLen * Math.sin(angle - Math.PI / 6)
+        );
+        ctx.lineTo(
+          x2 - headLen * Math.cos(angle + Math.PI / 6),
+          y2 - headLen * Math.sin(angle + Math.PI / 6)
+        );
         ctx.closePath();
         ctx.fill();
       }
@@ -333,7 +341,11 @@ export function renderCanvas(params: RenderParams): void {
           const statusLabel =
             item.status === 'done' ? 'DONE' : item.status === 'in_progress' ? 'DOING' : 'TO DO';
           const statusColor =
-            item.status === 'done' ? '#34D399' : item.status === 'in_progress' ? '#FBBF24' : '#94A3B8';
+            item.status === 'done'
+              ? '#34D399'
+              : item.status === 'in_progress'
+                ? '#FBBF24'
+                : '#94A3B8';
           const metaText = item.assignee ? `${statusLabel} • ${item.assignee}` : statusLabel;
           ctx.font = '700 10px Inter, sans-serif';
           const mw = Math.min(item.width - 18, ctx.measureText(metaText).width + 10);
@@ -508,7 +520,11 @@ export function renderCanvas(params: RenderParams): void {
       ctx.fillStyle = '#FFFFFF';
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'left';
-      ctx.fillText(peerSel.user.name, item.x + 2 / viewport.zoom, item.y - tagH / 2 - 4 / viewport.zoom);
+      ctx.fillText(
+        peerSel.user.name,
+        item.x + 2 / viewport.zoom,
+        item.y - tagH / 2 - 4 / viewport.zoom
+      );
     }
 
     // Local selection resize handles & connector anchors
@@ -635,9 +651,7 @@ export function renderCanvas(params: RenderParams): void {
 
     // Name pill
     const langTag =
-      peer.user.lang && peer.user.lang !== 'off'
-        ? ` • ${getLanguageShort(peer.user.lang)}`
-        : '';
+      peer.user.lang && peer.user.lang !== 'off' ? ` • ${getLanguageShort(peer.user.lang)}` : '';
     const cursorLabel = `${peer.user.name}${langTag}`;
     ctx.font = '600 11px Inter, -apple-system, sans-serif';
     const labelW = ctx.measureText(cursorLabel).width + 12;

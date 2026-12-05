@@ -40,7 +40,18 @@ const USER_COLORS = [
   '#84CC16',
 ];
 
-const ADJECTIVES = ['Swift', 'Neon', 'Pixel', 'Hyper', 'Nova', 'Crisp', 'Pulse', 'Apex', 'Solar', 'Turbo'];
+const ADJECTIVES = [
+  'Swift',
+  'Neon',
+  'Pixel',
+  'Hyper',
+  'Nova',
+  'Crisp',
+  'Pulse',
+  'Apex',
+  'Solar',
+  'Turbo',
+];
 const NOUNS = ['Fox', 'Hawk', 'Lynx', 'Spark', 'Moth', 'Wren', 'Bolt', 'Kite', 'Panda', 'Otter'];
 
 export function generateUserProfile(): { id: string; name: string; color: string; lang: string } {
@@ -48,9 +59,19 @@ export function generateUserProfile(): { id: string; name: string; color: string
     try {
       const saved = sessionStorage.getItem('pulsecanvas_tab_profile');
       if (saved) {
-        const parsed = JSON.parse(saved) as { id?: string; name?: string; color?: string; lang?: string };
+        const parsed = JSON.parse(saved) as {
+          id?: string;
+          name?: string;
+          color?: string;
+          lang?: string;
+        };
         if (parsed.id && parsed.name && parsed.color) {
-          return { id: parsed.id, name: parsed.name, color: parsed.color, lang: parsed.lang || 'off' };
+          return {
+            id: parsed.id,
+            name: parsed.name,
+            color: parsed.color,
+            lang: parsed.lang || 'off',
+          };
         }
       }
     } catch {
@@ -164,7 +185,12 @@ export class StudioStore {
     // Index live awareness data (cursors, selections) by user.id
     const awarenessByUserId = new Map<
       string,
-      { clientId: number; cursor: { x: number; y: number } | null; selectedIds: string[]; editingId: string | null }
+      {
+        clientId: number;
+        cursor: { x: number; y: number } | null;
+        selectedIds: string[];
+        editingId: string | null;
+      }
     >();
     this.provider.awareness.getStates().forEach((rawState, clientId) => {
       if (clientId === this.doc.clientID) return;
@@ -271,13 +297,20 @@ export class StudioStore {
     updateItemPropsInDoc(this.doc, id, updates, this.userProfile.name, this.localOrigin);
   }
 
-  batchMoveItems(moves: Array<{ id: string; x: number; y: number; x2?: number; y2?: number }>): void {
+  batchMoveItems(
+    moves: Array<{ id: string; x: number; y: number; x2?: number; y2?: number }>
+  ): void {
     this.doc.transact(() => {
       for (const m of moves) {
         updateItemPropsInDoc(
           this.doc,
           m.id,
-          { x: m.x, y: m.y, ...(m.x2 !== undefined ? { x2: m.x2 } : {}), ...(m.y2 !== undefined ? { y2: m.y2 } : {}) },
+          {
+            x: m.x,
+            y: m.y,
+            ...(m.x2 !== undefined ? { x2: m.x2 } : {}),
+            ...(m.y2 !== undefined ? { y2: m.y2 } : {}),
+          },
           this.userProfile.name,
           this.localOrigin
         );

@@ -1,17 +1,42 @@
-import http from 'node:http';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
-import crypto from 'node:crypto';
-import { WebSocketServer, WebSocket } from 'ws';
-import * as Y from 'yjs';
-import * as syncProtocol from 'y-protocols/sync';
-import * as awarenessProtocol from 'y-protocols/awareness';
-import * as encoding from 'lib0/encoding';
+import { fileURLToPath } from 'node:url';
 import * as decoding from 'lib0/decoding';
+import * as encoding from 'lib0/encoding';
+import * as awarenessProtocol from 'y-protocols/awareness';
+import * as syncProtocol from 'y-protocols/sync';
+import * as Y from 'yjs';
+import { WebSocket, WebSocketServer } from 'ws';
+import { recognizePenWithLlm, summarizeBoardWithLlm } from './aiProviders';
+import {
+  getClientIp,
+  getTokenSecret,
+  hashRoomPassword,
+  isOriginAllowed,
+  issueRoomToken,
+  MalformedJsonError,
+  PayloadTooLargeError,
+  RateLimiter,
+  readJsonBody,
+  resolveSafePath,
+  sanitizePresenceMember,
+  sanitizeRoomName,
+  setSecurityHeaders,
+  verifyRoomPassword,
+  verifyRoomToken,
+} from './security';
 
-const PORT = Number(process.env.PORT || 4444);
-const DATA_DIR = path.resolve(process.cwd(), '.data', 'rooms');
-const DIST_DIR = path.resolve(process.cwd(), 'dist');
+const DEFAULT_PORT = Number(process.env.PORT || 4444);
+const DEFAULT_DATA_DIR = path.resolve(process.cwd(), '.data', 'rooms');
+const DEFAULT_DIST_DIR = path.resolve(process.cwd(), 'dist');
+
+const MAX_AUTH_BODY_BYTES = 8 * 1024;
+const MAX_TRANSLATE_BODY_BYTES = 16 * 1024;
+const MAX_SUMMARY_BODY_BYTES = 128 * 1024;
+const MAX_OCR_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_WS_PAYLOAD_BYTES = 2 * 1024 * 1024;
+const MAX_TRANSLATE_TEXT_LEN = 2000;
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -27,6 +52,8 @@ const MIME_TYPES: Record<string, string> = {
 const MESSAGE_SYNC = 0;
 const MESSAGE_AWARENESS = 1;
 const MESSAGE_PRESENCE = 2;
+
+const SUPPORTED_LANGS = new Set(['en', 'hi', 'es', 'fr', 'de', 'ta', 'te', 'ja', 'zh-CN']);
 
 interface PresenceMember {
   id: string;
@@ -52,10 +79,20 @@ interface RoomMetaFile {
   createdAt: number;
 }
 
-function hashPassword(password: string): string | null {
-  const trimmed = password.trim();
-  if (!trimmed) return null;
-  return crypto.createHash('sha256').update(trimmed).digest('hex');
+export interface SyncServerOptions {
+  port?: number;
+  host?: string;
+  dataDir?: string;
+  distDir?: string;
+  authRateMax?: number;
+  apiRateMax?: number;
+}
+
+export interface SyncServerHandle {
+  server: http.Server;
+  wss: WebSocketServer;
+  port: number;
+  close: () => Promise<void>;
 }
 
 function getUniqueMembers(room: RoomState): PresenceMember[] {
@@ -68,164 +105,19 @@ function getUniqueMembers(room: RoomState): PresenceMember[] {
   return Array.from(byId.values());
 }
 
-function broadcastPresence(room: RoomState): void {
-  const encoder = encoding.createEncoder();
-  encoding.writeVarUint(encoder, MESSAGE_PRESENCE);
-  encoding.writeVarString(encoder, JSON.stringify(getUniqueMembers(room)));
-  const payload = encoding.toUint8Array(encoder);
-  for (const conn of room.conns.keys()) {
-    sendBinary(conn, payload);
-  }
-}
-
-const rooms = new Map<string, RoomState>();
-const isSocketAlive = new WeakMap<WebSocket, boolean>();
-const translationCache = new Map<string, { translated: string; sourceLang: string }>();
-
-const SUPPORTED_LANGS = new Set([
-  'en',
-  'hi',
-  'es',
-  'fr',
-  'de',
-  'ta',
-  'te',
-  'ja',
-  'zh-CN',
-]);
-
-async function translateTextLive(
-  text: string,
-  tl: string
-): Promise<{ translated: string | null; sourceLang: string; offline?: boolean }> {
-  const trimmed = text.trim();
-  if (!trimmed || !SUPPORTED_LANGS.has(tl)) {
-    return { translated: null, sourceLang: 'auto' };
-  }
-
-  const cacheKey = `${tl}::${trimmed}`;
-  const cached = translationCache.get(cacheKey);
-  if (cached) {
-    return cached;
-  }
-
-  try {
-    const apiUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(
-      tl
-    )}&dt=t&q=${encodeURIComponent(trimmed)}`;
-    const resp = await fetch(apiUrl, { signal: AbortSignal.timeout(3500) });
-    if (!resp.ok) {
-      return { translated: null, sourceLang: 'auto', offline: true };
-    }
-    const json = (await resp.json()) as unknown[];
-    const segments = Array.isArray(json[0]) ? (json[0] as unknown[][]) : [];
-    const translated = segments
-      .map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : ''))
-      .join('');
-    const sourceLang = typeof json[2] === 'string' ? json[2] : 'auto';
-
-    if (translated) {
-      if (translationCache.size > 5000) {
-        translationCache.clear();
-      }
-      const entry = { translated, sourceLang };
-      translationCache.set(cacheKey, entry);
-      return entry;
-    }
-    return { translated: null, sourceLang };
-  } catch {
-    return { translated: null, sourceLang: 'auto', offline: true };
-  }
-}
-
-function ensureDataDir(): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-}
-
-function sanitizeRoomName(raw: string): string {
-  const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
-  return cleaned || 'default-studio';
-}
-
-function getRoomSnapshotPath(roomName: string): string {
-  return path.join(DATA_DIR, `${sanitizeRoomName(roomName)}.bin`);
-}
-
-function getRoomMetaPath(roomName: string): string {
-  return path.join(DATA_DIR, `${sanitizeRoomName(roomName)}.meta.json`);
-}
-
-function readRoomMeta(roomName: string): RoomMetaFile | null {
-  const metaPath = getRoomMetaPath(roomName);
-  if (!fs.existsSync(metaPath)) return null;
-  try {
-    return JSON.parse(fs.readFileSync(metaPath, 'utf8')) as RoomMetaFile;
-  } catch {
-    return null;
-  }
-}
-
-function writeRoomMeta(meta: RoomMetaFile): void {
-  ensureDataDir();
-  fs.writeFileSync(getRoomMetaPath(meta.name), JSON.stringify(meta, null, 2));
-}
-
-function roomExists(roomName: string): boolean {
-  const key = sanitizeRoomName(roomName);
-  return (
-    rooms.has(key) ||
-    fs.existsSync(getRoomSnapshotPath(key)) ||
-    fs.existsSync(getRoomMetaPath(key))
-  );
-}
-
-function listLobbyRooms(): Array<{
-  name: string;
-  members: number;
-  locked: boolean;
-  itemsCount: number;
-}> {
-  const names = new Set<string>(rooms.keys());
-  if (fs.existsSync(DATA_DIR)) {
-    for (const file of fs.readdirSync(DATA_DIR)) {
-      if (file.endsWith('.bin')) {
-        names.add(file.slice(0, -4));
-      } else if (file.endsWith('.meta.json')) {
-        names.add(file.slice(0, -10));
-      }
+function sendJson(
+  res: http.ServerResponse,
+  status: number,
+  body: unknown,
+  extraHeaders?: Record<string, string>
+): void {
+  if (extraHeaders) {
+    for (const [k, v] of Object.entries(extraHeaders)) {
+      res.setHeader(k, v);
     }
   }
-
-  const list: Array<{ name: string; members: number; locked: boolean; itemsCount: number }> = [];
-  for (const name of names) {
-    const active = rooms.get(name);
-    const meta = active ? null : readRoomMeta(name);
-    const locked = active ? Boolean(active.passwordHash) : Boolean(meta?.passwordHash);
-    const members = active ? getUniqueMembers(active).length : 0;
-    const itemsCount = active ? active.doc.getMap('items').size : 0;
-    list.push({ name, members, locked, itemsCount });
-  }
-
-  list.sort((a, b) => b.members - a.members || a.name.localeCompare(b.name));
-  return list;
-}
-
-function scheduleSave(room: RoomState): void {
-  if (room.saveTimer) {
-    clearTimeout(room.saveTimer);
-  }
-  room.saveTimer = setTimeout(() => {
-    room.saveTimer = null;
-    try {
-      ensureDataDir();
-      const state = Y.encodeStateAsUpdate(room.doc);
-      fs.writeFileSync(getRoomSnapshotPath(room.name), Buffer.from(state));
-    } catch (err) {
-      console.error(`[sync-server] Failed saving room ${room.name}:`, err);
-    }
-  }, 500);
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(body));
 }
 
 function sendBinary(ws: WebSocket, message: Uint8Array): void {
@@ -238,142 +130,100 @@ function sendBinary(ws: WebSocket, message: Uint8Array): void {
   }
 }
 
-function getOrCreateRoom(roomName: string): RoomState {
-  const key = sanitizeRoomName(roomName);
-  const existing = rooms.get(key);
-  if (existing) {
-    return existing;
-  }
+export function createSyncServer(options: SyncServerOptions = {}): {
+  server: http.Server;
+  wss: WebSocketServer;
+  start: () => Promise<SyncServerHandle>;
+  close: () => Promise<void>;
+} {
+  const port = options.port ?? DEFAULT_PORT;
+  const host = options.host;
+  const dataDir = path.resolve(options.dataDir ?? DEFAULT_DATA_DIR);
+  const distDir = path.resolve(options.distDir ?? DEFAULT_DIST_DIR);
+  const tokenSecret = getTokenSecret(dataDir);
 
-  const doc = new Y.Doc();
-  const snapshotPath = getRoomSnapshotPath(key);
-  if (fs.existsSync(snapshotPath)) {
-    try {
-      const data = fs.readFileSync(snapshotPath);
-      if (data.byteLength > 0) {
-        Y.applyUpdate(doc, new Uint8Array(data), 'disk-restore');
-      }
-    } catch (err) {
-      console.error(`[sync-server] Failed restoring room ${key}:`, err);
+  const authLimiter = new RateLimiter(60_000, options.authRateMax ?? 30);
+  const apiLimiter = new RateLimiter(60_000, options.apiRateMax ?? 90);
+  const wsConnLimiter = new RateLimiter(60_000, 120);
+
+  const rooms = new Map<string, RoomState>();
+  const isSocketAlive = new WeakMap<WebSocket, boolean>();
+  const translationCache = new Map<string, { translated: string; sourceLang: string }>();
+
+  const ensureDataDir = () => {
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
     }
-  }
-
-  const awareness = new awarenessProtocol.Awareness(doc);
-  awareness.setLocalState(null);
-
-  const meta = readRoomMeta(key);
-  const room: RoomState = {
-    name: key,
-    doc,
-    awareness,
-    conns: new Map(),
-    members: new Map(),
-    passwordHash: meta?.passwordHash ?? null,
-    createdAt: meta?.createdAt ?? Date.now(),
-    saveTimer: null,
   };
 
-  doc.on('update', (update: Uint8Array, origin: unknown) => {
-    const encoder = encoding.createEncoder();
-    encoding.writeVarUint(encoder, MESSAGE_SYNC);
-    syncProtocol.writeUpdate(encoder, update);
-    const payload = encoding.toUint8Array(encoder);
+  const getRoomSnapshotPath = (roomName: string): string => {
+    const safe = resolveSafePath(dataDir, `${sanitizeRoomName(roomName)}.bin`);
+    if (!safe) throw new Error('Invalid room snapshot path');
+    return safe;
+  };
 
-    for (const conn of room.conns.keys()) {
-      if (conn !== origin) {
-        sendBinary(conn, payload);
-      }
+  const getRoomMetaPath = (roomName: string): string => {
+    const safe = resolveSafePath(dataDir, `${sanitizeRoomName(roomName)}.meta.json`);
+    if (!safe) throw new Error('Invalid room metadata path');
+    return safe;
+  };
+
+  const readRoomMeta = (roomName: string): RoomMetaFile | null => {
+    const metaPath = getRoomMetaPath(roomName);
+    if (!fs.existsSync(metaPath)) return null;
+    try {
+      return JSON.parse(fs.readFileSync(metaPath, 'utf8')) as RoomMetaFile;
+    } catch {
+      return null;
     }
+  };
 
-    if (origin !== 'disk-restore') {
-      scheduleSave(room);
-    }
-  });
+  const writeRoomMeta = (meta: RoomMetaFile): void => {
+    ensureDataDir();
+    fs.writeFileSync(getRoomMetaPath(meta.name), JSON.stringify(meta, null, 2), { mode: 0o600 });
+  };
 
-  awareness.on(
-    'update',
-    (
-      { added, updated, removed }: { added: number[]; updated: number[]; removed: number[] },
-      origin: unknown
-    ) => {
-      const changedClients = added.concat(updated, removed);
-      if (origin instanceof WebSocket) {
-        const controlledIds = room.conns.get(origin);
-        if (controlledIds) {
-          for (const id of added) controlledIds.add(id);
-          for (const id of removed) controlledIds.delete(id);
+  const roomExists = (roomName: string): boolean => {
+    const key = sanitizeRoomName(roomName);
+    return (
+      rooms.has(key) ||
+      fs.existsSync(getRoomSnapshotPath(key)) ||
+      fs.existsSync(getRoomMetaPath(key))
+    );
+  };
+
+  const listLobbyRooms = (): Array<{
+    name: string;
+    members: number;
+    locked: boolean;
+    itemsCount: number;
+  }> => {
+    const names = new Set<string>(rooms.keys());
+    if (fs.existsSync(dataDir)) {
+      for (const file of fs.readdirSync(dataDir)) {
+        if (file.endsWith('.bin')) {
+          names.add(file.slice(0, -4));
+        } else if (file.endsWith('.meta.json')) {
+          names.add(file.slice(0, -10));
         }
       }
-
-      const encoder = encoding.createEncoder();
-      encoding.writeVarUint(encoder, MESSAGE_AWARENESS);
-      encoding.writeVarUint8Array(
-        encoder,
-        awarenessProtocol.encodeAwarenessUpdate(awareness, changedClients)
-      );
-      const payload = encoding.toUint8Array(encoder);
-
-      for (const conn of room.conns.keys()) {
-        if (conn !== origin) {
-          sendBinary(conn, payload);
-        }
-      }
-    }
-  );
-
-  rooms.set(key, room);
-  return room;
-}
-
-function handleMessage(ws: WebSocket, room: RoomState, data: Uint8Array): void {
-  try {
-    const decoder = decoding.createDecoder(data);
-    const messageType = decoding.readVarUint(decoder);
-
-    if (messageType === MESSAGE_SYNC) {
-      const encoder = encoding.createEncoder();
-      encoding.writeVarUint(encoder, MESSAGE_SYNC);
-      syncProtocol.readSyncMessage(decoder, encoder, room.doc, ws);
-      if (encoding.length(encoder) > 1) {
-        sendBinary(ws, encoding.toUint8Array(encoder));
-      }
-    } else if (messageType === MESSAGE_AWARENESS) {
-      const update = decoding.readVarUint8Array(decoder);
-      awarenessProtocol.applyAwarenessUpdate(room.awareness, update, ws);
-    } else if (messageType === MESSAGE_PRESENCE) {
-      const rawJson = decoding.readVarString(decoder);
-      const member = JSON.parse(rawJson) as PresenceMember;
-      if (member && typeof member.id === 'string' && typeof member.name === 'string') {
-        room.members.set(ws, member);
-        broadcastPresence(room);
-      }
-    }
-  } catch (err) {
-    console.error(`[sync-server] Error handling message in room ${room.name}:`, err);
-  }
-}
-
-function closeConnection(ws: WebSocket, room: RoomState): void {
-  const controlledIds = room.conns.get(ws);
-  const hadMember = room.members.delete(ws);
-  room.conns.delete(ws);
-
-  if (controlledIds && controlledIds.size > 0) {
-    awarenessProtocol.removeAwarenessStates(room.awareness, Array.from(controlledIds), null);
-  }
-
-  if (hadMember) {
-    broadcastPresence(room);
-  }
-
-  if (room.conns.size === 0) {
-    // Ensure no stale awareness entries linger in an empty room
-    const leftoverIds = Array.from(room.awareness.getStates().keys());
-    if (leftoverIds.length > 0) {
-      awarenessProtocol.removeAwarenessStates(room.awareness, leftoverIds, 'room-empty');
     }
 
-    // Persist immediately when last peer leaves
+    const list: Array<{ name: string; members: number; locked: boolean; itemsCount: number }> = [];
+    for (const name of names) {
+      const active = rooms.get(name);
+      const meta = active ? null : readRoomMeta(name);
+      const locked = active ? Boolean(active.passwordHash) : Boolean(meta?.passwordHash);
+      const members = active ? getUniqueMembers(active).length : 0;
+      const itemsCount = active ? active.doc.getMap('items').size : 0;
+      list.push({ name, members, locked, itemsCount });
+    }
+
+    list.sort((a, b) => b.members - a.members || a.name.localeCompare(b.name));
+    return list;
+  };
+
+  const persistRoomNow = (room: RoomState): void => {
     if (room.saveTimer) {
       clearTimeout(room.saveTimer);
       room.saveTimer = null;
@@ -383,529 +233,683 @@ function closeConnection(ws: WebSocket, room: RoomState): void {
       const state = Y.encodeStateAsUpdate(room.doc);
       fs.writeFileSync(getRoomSnapshotPath(room.name), Buffer.from(state));
     } catch (err) {
-      console.error(`[sync-server] Failed final save for ${room.name}:`, err);
+      console.error(`[sync-server] Failed saving room ${room.name}:`, err);
     }
-  }
-}
+  };
 
-const server = http.createServer((req, res) => {
-  void (async () => {
-    try {
-      res.setHeader('Access-Control-Allow-Origin', '*');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  const scheduleSave = (room: RoomState): void => {
+    if (room.saveTimer) {
+      clearTimeout(room.saveTimer);
+    }
+    room.saveTimer = setTimeout(() => {
+      room.saveTimer = null;
+      persistRoomNow(room);
+    }, 500);
+  };
 
-      if (req.method === 'OPTIONS') {
-        res.writeHead(204);
-        res.end();
-        return;
+  const broadcastPresence = (room: RoomState): void => {
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, MESSAGE_PRESENCE);
+    encoding.writeVarString(encoder, JSON.stringify(getUniqueMembers(room)));
+    const payload = encoding.toUint8Array(encoder);
+    for (const conn of room.conns.keys()) {
+      sendBinary(conn, payload);
+    }
+  };
+
+  const getOrCreateRoom = (roomName: string): RoomState => {
+    const key = sanitizeRoomName(roomName);
+    const existing = rooms.get(key);
+    if (existing) return existing;
+
+    const doc = new Y.Doc();
+    const snapshotPath = getRoomSnapshotPath(key);
+    if (fs.existsSync(snapshotPath)) {
+      try {
+        const data = fs.readFileSync(snapshotPath);
+        if (data.byteLength > 0) {
+          Y.applyUpdate(doc, new Uint8Array(data), 'disk-restore');
+        }
+      } catch (err) {
+        console.error(`[sync-server] Failed restoring room ${key}:`, err);
+      }
+    }
+
+    const awareness = new awarenessProtocol.Awareness(doc);
+    awareness.setLocalState(null);
+
+    const meta = readRoomMeta(key);
+    const room: RoomState = {
+      name: key,
+      doc,
+      awareness,
+      conns: new Map(),
+      members: new Map(),
+      passwordHash: meta?.passwordHash ?? null,
+      createdAt: meta?.createdAt ?? Date.now(),
+      saveTimer: null,
+    };
+
+    doc.on('update', (update: Uint8Array, origin: unknown) => {
+      const encoder = encoding.createEncoder();
+      encoding.writeVarUint(encoder, MESSAGE_SYNC);
+      syncProtocol.writeUpdate(encoder, update);
+      const payload = encoding.toUint8Array(encoder);
+
+      for (const conn of room.conns.keys()) {
+        if (conn !== origin) {
+          sendBinary(conn, payload);
+        }
       }
 
-      const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-
-      if (reqUrl.pathname === '/api/rooms' && req.method === 'GET') {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ rooms: listLobbyRooms() }));
-        return;
+      if (origin !== 'disk-restore') {
+        scheduleSave(room);
       }
+    });
 
-      if (reqUrl.pathname === '/api/rooms/auth' && req.method === 'POST') {
-        let body: { mode?: string; room?: string; password?: string } = {};
-        try {
-          const chunks: Buffer[] = [];
-          for await (const chunk of req) {
-            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    awareness.on(
+      'update',
+      (
+        { added, updated, removed }: { added: number[]; updated: number[]; removed: number[] },
+        origin: unknown
+      ) => {
+        const changedClients = added.concat(updated, removed);
+        if (origin instanceof WebSocket) {
+          const controlledIds = room.conns.get(origin);
+          if (controlledIds) {
+            for (const id of added) controlledIds.add(id);
+            for (const id of removed) controlledIds.delete(id);
           }
-          body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as typeof body;
-        } catch {
-          // ignore
         }
 
-        const rawRoom = (body.room || '').trim();
-        if (!rawRoom) {
-          res.writeHead(400, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ ok: false, error: 'Please enter a room name.' }));
+        const encoder = encoding.createEncoder();
+        encoding.writeVarUint(encoder, MESSAGE_AWARENESS);
+        encoding.writeVarUint8Array(
+          encoder,
+          awarenessProtocol.encodeAwarenessUpdate(awareness, changedClients)
+        );
+        const payload = encoding.toUint8Array(encoder);
+
+        for (const conn of room.conns.keys()) {
+          if (conn !== origin) {
+            sendBinary(conn, payload);
+          }
+        }
+      }
+    );
+
+    rooms.set(key, room);
+    return room;
+  };
+
+  const handleMessage = (ws: WebSocket, room: RoomState, data: Uint8Array): void => {
+    try {
+      if (data.byteLength === 0 || data.byteLength > MAX_WS_PAYLOAD_BYTES) return;
+      const decoder = decoding.createDecoder(data);
+      const messageType = decoding.readVarUint(decoder);
+
+      if (messageType === MESSAGE_SYNC) {
+        const encoder = encoding.createEncoder();
+        encoding.writeVarUint(encoder, MESSAGE_SYNC);
+        syncProtocol.readSyncMessage(decoder, encoder, room.doc, ws);
+        if (encoding.length(encoder) > 1) {
+          sendBinary(ws, encoding.toUint8Array(encoder));
+        }
+      } else if (messageType === MESSAGE_AWARENESS) {
+        const update = decoding.readVarUint8Array(decoder);
+        if (update.byteLength <= 32 * 1024) {
+          awarenessProtocol.applyAwarenessUpdate(room.awareness, update, ws);
+        }
+      } else if (messageType === MESSAGE_PRESENCE) {
+        const rawJson = decoding.readVarString(decoder);
+        if (rawJson.length > 2048) return;
+        const sanitized = sanitizePresenceMember(JSON.parse(rawJson));
+        if (sanitized) {
+          room.members.set(ws, sanitized);
+          broadcastPresence(room);
+        }
+      }
+    } catch {
+      // Ignore malformed / corrupted WebSocket frames safely without crashing server
+    }
+  };
+
+  const closeConnection = (ws: WebSocket, room: RoomState): void => {
+    const controlledIds = room.conns.get(ws);
+    const hadMember = room.members.delete(ws);
+    room.conns.delete(ws);
+
+    if (controlledIds && controlledIds.size > 0) {
+      awarenessProtocol.removeAwarenessStates(room.awareness, Array.from(controlledIds), null);
+    }
+
+    if (hadMember) {
+      broadcastPresence(room);
+    }
+
+    if (room.conns.size === 0) {
+      const leftoverIds = Array.from(room.awareness.getStates().keys());
+      if (leftoverIds.length > 0) {
+        awarenessProtocol.removeAwarenessStates(room.awareness, leftoverIds, 'room-empty');
+      }
+      persistRoomNow(room);
+    }
+  };
+
+  const translateTextLive = async (
+    text: string,
+    tl: string
+  ): Promise<{ translated: string | null; sourceLang: string; offline?: boolean }> => {
+    const trimmed = text.trim().slice(0, MAX_TRANSLATE_TEXT_LEN);
+    if (!trimmed || !SUPPORTED_LANGS.has(tl)) {
+      return { translated: null, sourceLang: 'auto' };
+    }
+
+    const cacheKey = `${tl}::${trimmed}`;
+    const cached = translationCache.get(cacheKey);
+    if (cached) return cached;
+
+    try {
+      const apiUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(
+        tl
+      )}&dt=t&q=${encodeURIComponent(trimmed)}`;
+      const resp = await fetch(apiUrl, { signal: AbortSignal.timeout(3500) });
+      if (!resp.ok) {
+        return { translated: null, sourceLang: 'auto', offline: true };
+      }
+      const json = (await resp.json()) as unknown[];
+      const segments = Array.isArray(json[0]) ? (json[0] as unknown[][]) : [];
+      const translated = segments
+        .map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : ''))
+        .join('');
+      const sourceLang = typeof json[2] === 'string' ? json[2] : 'auto';
+
+      if (translated) {
+        if (translationCache.size > 5000) translationCache.clear();
+        const entry = { translated, sourceLang };
+        translationCache.set(cacheKey, entry);
+        return entry;
+      }
+      return { translated: null, sourceLang };
+    } catch {
+      return { translated: null, sourceLang: 'auto', offline: true };
+    }
+  };
+
+  const server = http.createServer((req, res) => {
+    void (async () => {
+      try {
+        setSecurityHeaders(res);
+
+        const originHeader = req.headers.origin;
+        if (!isOriginAllowed(originHeader, req.headers.host)) {
+          sendJson(res, 403, { ok: false, error: 'Cross-origin request rejected.' });
           return;
         }
 
-        const key = sanitizeRoomName(rawRoom);
-        const mode = body.mode === 'join' ? 'join' : 'create';
-        const password = typeof body.password === 'string' ? body.password : '';
-        const providedHash = hashPassword(password);
+        if (originHeader) {
+          res.setHeader('Access-Control-Allow-Origin', originHeader);
+          res.setHeader('Vary', 'Origin');
+        }
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
-        if (mode === 'create') {
-          if (roomExists(key)) {
-            const existing = getOrCreateRoom(key);
-            if (existing.passwordHash || getUniqueMembers(existing).length > 0) {
-              res.writeHead(409, { 'Content-Type': 'application/json' });
-              res.end(
-                JSON.stringify({
-                  ok: false,
-                  error: `Room "${key}" already exists. Switch to Join Room or pick a different name.`,
-                })
-              );
+        if (req.method === 'OPTIONS') {
+          res.writeHead(204);
+          res.end();
+          return;
+        }
+
+        const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+        const clientIp = getClientIp(req);
+
+        if (reqUrl.pathname === '/api/rooms' && req.method === 'GET') {
+          sendJson(res, 200, { rooms: listLobbyRooms() });
+          return;
+        }
+
+        if (reqUrl.pathname === '/api/rooms/auth' && req.method === 'POST') {
+          const limit = authLimiter.check(clientIp);
+          if (!limit.allowed) {
+            sendJson(
+              res,
+              429,
+              { ok: false, error: 'Too many authentication attempts. Please wait a moment.' },
+              { 'Retry-After': String(limit.retryAfterSec) }
+            );
+            return;
+          }
+
+          let body: { mode?: unknown; room?: unknown; password?: unknown };
+          try {
+            body = await readJsonBody<typeof body>(req, MAX_AUTH_BODY_BYTES);
+          } catch (err) {
+            if (err instanceof PayloadTooLargeError) {
+              sendJson(res, 413, { ok: false, error: 'Request payload too large.' });
               return;
             }
+            if (err instanceof MalformedJsonError) {
+              sendJson(res, 400, { ok: false, error: 'Malformed JSON body.' });
+              return;
+            }
+            throw err;
           }
-          const room = getOrCreateRoom(key);
-          room.passwordHash = providedHash;
-          room.createdAt = Date.now();
-          writeRoomMeta({
-            name: key,
-            passwordHash: providedHash,
-            createdAt: room.createdAt,
-          });
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(
-            JSON.stringify({
+
+          if (typeof body.room !== 'string' || !body.room.trim()) {
+            sendJson(res, 400, { ok: false, error: 'Please enter a valid room name.' });
+            return;
+          }
+
+          if (body.mode !== undefined && body.mode !== 'create' && body.mode !== 'join') {
+            sendJson(res, 400, { ok: false, error: 'Invalid mode. Expected "create" or "join".' });
+            return;
+          }
+
+          const rawRoom = body.room.trim();
+          if (rawRoom.length > 80 || rawRoom.includes('\0') || rawRoom.includes('..')) {
+            sendJson(res, 400, { ok: false, error: 'Invalid room name.' });
+            return;
+          }
+
+          const password = typeof body.password === 'string' ? body.password : '';
+          if (password.length > 128) {
+            sendJson(res, 400, { ok: false, error: 'Password exceeds maximum length (128).' });
+            return;
+          }
+
+          const key = sanitizeRoomName(rawRoom);
+          const mode = body.mode === 'join' ? 'join' : 'create';
+
+          if (mode === 'create') {
+            if (roomExists(key)) {
+              const existing = getOrCreateRoom(key);
+              if (existing.passwordHash || getUniqueMembers(existing).length > 0) {
+                sendJson(res, 409, {
+                  ok: false,
+                  error: `Room "${key}" already exists. Switch to Join Room or pick a different name.`,
+                });
+                return;
+              }
+            }
+
+            const hashed = hashRoomPassword(password);
+            const room = getOrCreateRoom(key);
+            room.passwordHash = hashed;
+            room.createdAt = Date.now();
+            writeRoomMeta({ name: key, passwordHash: hashed, createdAt: room.createdAt });
+
+            sendJson(res, 200, {
               ok: true,
               room: key,
-              locked: Boolean(providedHash),
-              token: providedHash || '',
-            })
-          );
-          return;
-        }
+              locked: Boolean(hashed),
+              token: hashed ? issueRoomToken(key, hashed, tokenSecret) : '',
+            });
+            return;
+          }
 
-        // Join mode
-        if (!roomExists(key)) {
-          res.writeHead(404, { 'Content-Type': 'application/json' });
-          res.end(
-            JSON.stringify({
+          if (!roomExists(key)) {
+            sendJson(res, 404, {
               ok: false,
               error: `Room "${key}" does not exist yet. Switch to Create Room to start it.`,
-            })
-          );
-          return;
-        }
+            });
+            return;
+          }
 
-        const room = getOrCreateRoom(key);
-        if (room.passwordHash && providedHash !== room.passwordHash) {
-          res.writeHead(401, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ ok: false, error: 'Incorrect room password.' }));
-          return;
-        }
+          const room = getOrCreateRoom(key);
+          if (room.passwordHash && !verifyRoomPassword(password, room.passwordHash)) {
+            sendJson(res, 401, { ok: false, error: 'Incorrect room password.' });
+            return;
+          }
 
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(
-          JSON.stringify({
+          sendJson(res, 200, {
             ok: true,
             room: key,
             locked: Boolean(room.passwordHash),
-            token: room.passwordHash || '',
-          })
-        );
-        return;
-      }
+            token: room.passwordHash ? issueRoomToken(key, room.passwordHash, tokenSecret) : '',
+          });
+          return;
+        }
 
-      if (reqUrl.pathname === '/api/translate') {
-        let text = reqUrl.searchParams.get('text') || '';
-        let tl = reqUrl.searchParams.get('tl') || 'en';
+        if (
+          reqUrl.pathname === '/api/translate' &&
+          (req.method === 'GET' || req.method === 'POST')
+        ) {
+          const limit = apiLimiter.check(`tr:${clientIp}`);
+          if (!limit.allowed) {
+            sendJson(
+              res,
+              429,
+              { error: 'Rate limit exceeded for translation requests.' },
+              { 'Retry-After': String(limit.retryAfterSec) }
+            );
+            return;
+          }
 
-        if (req.method === 'POST') {
-          try {
-            const chunks: Buffer[] = [];
-            for await (const chunk of req) {
-              chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          let text = reqUrl.searchParams.get('text') || '';
+          let tl = reqUrl.searchParams.get('tl') || 'en';
+
+          if (req.method === 'POST') {
+            try {
+              const body = await readJsonBody<{ text?: unknown; tl?: unknown }>(
+                req,
+                MAX_TRANSLATE_BODY_BYTES
+              );
+              if (body.text !== undefined && typeof body.text !== 'string') {
+                sendJson(res, 400, { error: 'Field "text" must be a string.' });
+                return;
+              }
+              if (body.tl !== undefined && typeof body.tl !== 'string') {
+                sendJson(res, 400, { error: 'Field "tl" must be a string.' });
+                return;
+              }
+              if (typeof body.text === 'string') text = body.text;
+              if (typeof body.tl === 'string') tl = body.tl;
+            } catch (err) {
+              if (err instanceof PayloadTooLargeError) {
+                sendJson(res, 413, { error: 'Translation payload too large.' });
+                return;
+              }
+              sendJson(res, 400, { error: 'Malformed JSON body.' });
+              return;
             }
-            const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
-              text?: string;
-              tl?: string;
+          }
+
+          if (!SUPPORTED_LANGS.has(tl)) {
+            sendJson(res, 400, { error: 'Unsupported target language.' });
+            return;
+          }
+
+          const result = await translateTextLive(text, tl);
+          sendJson(res, 200, result);
+          return;
+        }
+
+        if (reqUrl.pathname === '/api/recognize-pen' && req.method === 'POST') {
+          const limit = apiLimiter.check(`ocr:${clientIp}`);
+          if (!limit.allowed) {
+            sendJson(
+              res,
+              429,
+              { error: 'Rate limit exceeded for OCR requests.' },
+              { 'Retry-After': String(limit.retryAfterSec) }
+            );
+            return;
+          }
+
+          let body: { clusters?: unknown };
+          try {
+            body = await readJsonBody<{ clusters?: unknown }>(req, MAX_OCR_BODY_BYTES);
+          } catch (err) {
+            if (err instanceof PayloadTooLargeError) {
+              sendJson(res, 413, { error: 'OCR payload too large.' });
+              return;
+            }
+            sendJson(res, 400, { error: 'Malformed JSON body.' });
+            return;
+          }
+
+          if (!Array.isArray(body.clusters)) {
+            sendJson(res, 400, { error: 'Expected "clusters" array.' });
+            return;
+          }
+
+          const clusters = body.clusters
+            .filter(
+              (c): c is { id: string; imageDataUrl: string } =>
+                Boolean(c) &&
+                typeof (c as { id?: unknown }).id === 'string' &&
+                typeof (c as { imageDataUrl?: unknown }).imageDataUrl === 'string' &&
+                (c as { imageDataUrl: string }).imageDataUrl.startsWith('data:image/png;base64,') &&
+                (c as { imageDataUrl: string }).imageDataUrl.length < 450_000
+            )
+            .slice(0, 8);
+
+          const result = await recognizePenWithLlm(clusters);
+          sendJson(res, 200, result);
+          return;
+        }
+
+        if (reqUrl.pathname === '/api/summarize' && req.method === 'POST') {
+          const limit = apiLimiter.check(`sum:${clientIp}`);
+          if (!limit.allowed) {
+            sendJson(
+              res,
+              429,
+              { error: 'Rate limit exceeded for summary requests.' },
+              { 'Retry-After': String(limit.retryAfterSec) }
+            );
+            return;
+          }
+
+          let payload: unknown;
+          try {
+            payload = await readJsonBody(req, MAX_SUMMARY_BODY_BYTES);
+          } catch (err) {
+            if (err instanceof PayloadTooLargeError) {
+              sendJson(res, 413, { error: 'Summary payload too large.' });
+              return;
+            }
+            sendJson(res, 400, { error: 'Malformed JSON body.' });
+            return;
+          }
+
+          const llmResult = await summarizeBoardWithLlm(payload);
+          sendJson(res, 200, llmResult);
+          return;
+        }
+
+        if (reqUrl.pathname === '/health' && req.method === 'GET') {
+          let totalConnections = 0;
+          const activeRooms: Record<string, { connections: number; awareness: number }> = {};
+          for (const [name, room] of rooms.entries()) {
+            totalConnections += room.conns.size;
+            activeRooms[name] = {
+              connections: room.conns.size,
+              awareness: room.awareness.getStates().size,
             };
-            if (typeof body.text === 'string') text = body.text;
-            if (typeof body.tl === 'string') tl = body.tl;
-          } catch {
-            // ignore invalid json
           }
-        }
-
-        const result = await translateTextLive(text, tl);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(result));
-        return;
-      }
-
-      if (reqUrl.pathname === '/api/recognize-pen' && req.method === 'POST') {
-        let clusters: Array<{ id?: string; imageDataUrl?: string }> = [];
-        try {
-          const chunks: Buffer[] = [];
-          for await (const chunk of req) {
-            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-          }
-          const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
-            clusters?: Array<{ id?: string; imageDataUrl?: string }>;
-          };
-          if (Array.isArray(body.clusters)) {
-            clusters = body.clusters
-              .filter(
-                (c) =>
-                  typeof c.id === 'string' &&
-                  typeof c.imageDataUrl === 'string' &&
-                  c.imageDataUrl.startsWith('data:image/png;base64,') &&
-                  c.imageDataUrl.length < 450_000
-              )
-              .slice(0, 8);
-          }
-        } catch {
-          clusters = [];
-        }
-
-        const geminiKey = process.env.GEMINI_API_KEY || '';
-        const openaiKey = process.env.OPENAI_API_KEY || '';
-        let ocrResult: { usedLlm: boolean; results: Array<{ id: string; text: string }> } = {
-          usedLlm: false,
-          results: [],
-        };
-
-        if (clusters.length > 0 && geminiKey) {
-          try {
-            const parts: Array<Record<string, unknown>> = [
-              {
-                text:
-                  'Read the handwritten words or short labels in each numbered whiteboard crop below. ' +
-                  'Return strict JSON `{ "results": [{ "id": string, "text": string }] }`. ' +
-                  'Use exact transcribed text if legible, or "" if it is only a simple shape/line.',
-              },
-            ];
-            for (const cl of clusters) {
-              const b64 = cl.imageDataUrl!.split(',')[1];
-              parts.push({ text: `Cluster ID: ${cl.id}` });
-              parts.push({ inlineData: { mimeType: 'image/png', data: b64 } });
-            }
-
-            const resp = await fetch(
-              `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(
-                geminiKey
-              )}`,
-              {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  contents: [{ parts }],
-                  generationConfig: { responseMimeType: 'application/json' },
-                }),
-                signal: AbortSignal.timeout(7000),
-              }
-            );
-            if (resp.ok) {
-              const data = (await resp.json()) as {
-                candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-              };
-              const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-              if (text) {
-                const parsed = JSON.parse(text) as { results?: Array<{ id?: string; text?: string }> };
-                if (Array.isArray(parsed.results)) {
-                  ocrResult = {
-                    usedLlm: true,
-                    results: parsed.results
-                      .filter((r): r is { id: string; text: string } => typeof r.id === 'string' && typeof r.text === 'string')
-                      .map((r) => ({ id: r.id, text: r.text.trim() })),
-                  };
-                }
-              }
-            }
-          } catch {
-            // fall through cleanly to client OCR
-          }
-        } else if (clusters.length > 0 && openaiKey) {
-          try {
-            const content: Array<Record<string, unknown>> = [
-              {
-                type: 'text',
-                text:
-                  'Transcribe any handwritten words or short labels in each labeled whiteboard crop. ' +
-                  'Return strict JSON `{ "results": [{ "id": string, "text": string }] }`, with "" for plain scribbles.',
-              },
-            ];
-            for (const cl of clusters) {
-              content.push({ type: 'text', text: `Cluster ID: ${cl.id}` });
-              content.push({ type: 'image_url', image_url: { url: cl.imageDataUrl } });
-            }
-
-            const resp = await fetch('https://api.openai.com/v1/chat/completions', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${openaiKey}`,
-              },
-              body: JSON.stringify({
-                model: 'gpt-4o-mini',
-                response_format: { type: 'json_object' },
-                messages: [{ role: 'user', content }],
-              }),
-              signal: AbortSignal.timeout(7000),
-            });
-            if (resp.ok) {
-              const data = (await resp.json()) as {
-                choices?: Array<{ message?: { content?: string } }>;
-              };
-              const text = data.choices?.[0]?.message?.content;
-              if (text) {
-                const parsed = JSON.parse(text) as { results?: Array<{ id?: string; text?: string }> };
-                if (Array.isArray(parsed.results)) {
-                  ocrResult = {
-                    usedLlm: true,
-                    results: parsed.results
-                      .filter((r): r is { id: string; text: string } => typeof r.id === 'string' && typeof r.text === 'string')
-                      .map((r) => ({ id: r.id, text: r.text.trim() })),
-                  };
-                }
-              }
-            }
-          } catch {
-            // fall through cleanly to client OCR
-          }
-        }
-
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(ocrResult));
-        return;
-      }
-
-      if (reqUrl.pathname === '/api/summarize' && req.method === 'POST') {
-        let payload: unknown = {};
-        try {
-          const chunks: Buffer[] = [];
-          for await (const chunk of req) {
-            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-          }
-          payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        } catch {
-          // ignore
-        }
-
-        const geminiKey = process.env.GEMINI_API_KEY || '';
-        const openaiKey = process.env.OPENAI_API_KEY || '';
-
-        const prompt =
-          'Summarize this collaborative visual workspace JSON into strict JSON with keys ' +
-          '`headline` (string, max 14 words), `overview` (string, 2 crisp sentences), and ' +
-          '`actionItems` (array of up to 6 concise strings). Workspace data:\n' +
-          JSON.stringify(payload).slice(0, 6000);
-
-        let llmResult: { usedLlm: boolean; headline?: string; overview?: string; actionItems?: string[] } = {
-          usedLlm: false,
-        };
-
-        if (geminiKey) {
-          try {
-            const resp = await fetch(
-              `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(
-                geminiKey
-              )}`,
-              {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  contents: [{ parts: [{ text: prompt }] }],
-                  generationConfig: { responseMimeType: 'application/json' },
-                }),
-                signal: AbortSignal.timeout(6000),
-              }
-            );
-            if (resp.ok) {
-              const data = (await resp.json()) as {
-                candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-              };
-              const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-              if (text) {
-                const parsed = JSON.parse(text) as {
-                  headline?: string;
-                  overview?: string;
-                  actionItems?: string[];
-                };
-                if (parsed.overview) {
-                  llmResult = { usedLlm: true, ...parsed };
-                }
-              }
-            }
-          } catch {
-            // fallback to smart-local
-          }
-        } else if (openaiKey) {
-          try {
-            const resp = await fetch('https://api.openai.com/v1/chat/completions', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${openaiKey}`,
-              },
-              body: JSON.stringify({
-                model: 'gpt-4o-mini',
-                response_format: { type: 'json_object' },
-                messages: [{ role: 'user', content: prompt }],
-              }),
-              signal: AbortSignal.timeout(6000),
-            });
-            if (resp.ok) {
-              const data = (await resp.json()) as {
-                choices?: Array<{ message?: { content?: string } }>;
-              };
-              const text = data.choices?.[0]?.message?.content;
-              if (text) {
-                const parsed = JSON.parse(text) as {
-                  headline?: string;
-                  overview?: string;
-                  actionItems?: string[];
-                };
-                if (parsed.overview) {
-                  llmResult = { usedLlm: true, ...parsed };
-                }
-              }
-            }
-          } catch {
-            // fallback to smart-local
-          }
-        }
-
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(llmResult));
-        return;
-      }
-
-      if (reqUrl.pathname === '/health') {
-        let totalConnections = 0;
-        const activeRooms: Record<string, { connections: number; awareness: number }> = {};
-        for (const [name, room] of rooms.entries()) {
-          totalConnections += room.conns.size;
-          activeRooms[name] = {
-            connections: room.conns.size,
-            awareness: room.awareness.getStates().size,
-          };
-        }
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(
-          JSON.stringify({
+          sendJson(res, 200, {
             status: 'ok',
             totalConnections,
             rooms: activeRooms,
             timestamp: Date.now(),
-          })
-        );
+          });
+          return;
+        }
+
+        // Serve built Vite frontend (`dist/`) safely against path traversal
+        if (
+          reqUrl.pathname.includes('..') ||
+          reqUrl.pathname.includes('\0') ||
+          reqUrl.pathname.includes('\\')
+        ) {
+          sendJson(res, 403, { error: 'Forbidden path.' });
+          return;
+        }
+
+        if (fs.existsSync(distDir)) {
+          const cleanPath = reqUrl.pathname === '/' ? '/index.html' : reqUrl.pathname;
+          const candidate = resolveSafePath(distDir, cleanPath);
+          if (candidate && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+            const ext = path.extname(candidate).toLowerCase();
+            res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+            fs.createReadStream(candidate).pipe(res);
+            return;
+          }
+          const indexHtml = path.join(distDir, 'index.html');
+          if (fs.existsSync(indexHtml)) {
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+            fs.createReadStream(indexHtml).pipe(res);
+            return;
+          }
+        }
+
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('PulseCanvas Yjs Sync Server Running');
+      } catch (err) {
+        console.error('[sync-server] HTTP request error:', err);
+        if (!res.headersSent) {
+          sendJson(res, 500, { error: 'Internal server error' });
+        }
+      }
+    })();
+  });
+
+  const wss = new WebSocketServer({
+    server,
+    maxPayload: MAX_WS_PAYLOAD_BYTES,
+    verifyClient: (info, done) => {
+      if (!isOriginAllowed(info.origin, info.req.headers.host)) {
+        done(false, 403, 'Origin not allowed');
         return;
       }
-
-      // Serve built Vite frontend (`dist/`) in production so one public URL hosts UI + API + WebSockets
-      if (fs.existsSync(DIST_DIR)) {
-        const cleanPath = reqUrl.pathname === '/' ? '/index.html' : reqUrl.pathname;
-        const candidate = path.resolve(DIST_DIR, cleanPath.replace(/^\/+/, ''));
-        if (candidate.startsWith(DIST_DIR) && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-          const ext = path.extname(candidate).toLowerCase();
-          res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
-          fs.createReadStream(candidate).pipe(res);
-          return;
-        }
-        const indexHtml = path.join(DIST_DIR, 'index.html');
-        if (fs.existsSync(indexHtml)) {
-          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-          fs.createReadStream(indexHtml).pipe(res);
-          return;
-        }
+      const limit = wsConnLimiter.check(getClientIp(info.req));
+      if (!limit.allowed) {
+        done(false, 429, 'Too many WebSocket connections');
+        return;
       }
+      done(true);
+    },
+  });
 
-      res.writeHead(200, { 'Content-Type': 'text/plain' });
-      res.end('PulseCanvas Yjs Sync Server Running');
-    } catch (err) {
-      console.error('[sync-server] HTTP request error:', err);
-      if (!res.headersSent) {
-        res.writeHead(500, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Internal server error' }));
-      }
-    }
-  })();
-});
-
-const wss = new WebSocketServer({ server });
-
-// Heartbeat removes dropped Wi-Fi / half-open sockets within ~5-10s so online peer counts stay accurate
-const heartbeatTimer = setInterval(() => {
-  for (const room of rooms.values()) {
-    for (const ws of Array.from(room.conns.keys())) {
-      try {
-        if (isSocketAlive.get(ws) === false) {
-          ws.terminate();
+  // Heartbeat removes dropped Wi-Fi / half-open sockets within ~5-10s
+  const heartbeatTimer = setInterval(() => {
+    for (const room of rooms.values()) {
+      for (const ws of Array.from(room.conns.keys())) {
+        try {
+          if (isSocketAlive.get(ws) === false) {
+            ws.terminate();
+            closeConnection(ws, room);
+            continue;
+          }
+          isSocketAlive.set(ws, false);
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.ping();
+          }
+        } catch {
           closeConnection(ws, room);
-          continue;
         }
-        isSocketAlive.set(ws, false);
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.ping();
-        }
-      } catch {
-        closeConnection(ws, room);
       }
     }
-  }
-}, 5000);
+  }, 5000);
 
-wss.on('close', () => {
-  clearInterval(heartbeatTimer);
-});
+  wss.on('close', () => {
+    clearInterval(heartbeatTimer);
+  });
 
-wss.on('connection', (ws, req) => {
-  isSocketAlive.set(ws, true);
-  ws.on('pong', () => {
+  wss.on('connection', (ws, req) => {
     isSocketAlive.set(ws, true);
+    ws.on('pong', () => {
+      isSocketAlive.set(ws, true);
+    });
+
+    const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    let roomParam = reqUrl.searchParams.get('room') || '';
+    if (!roomParam) {
+      const pathname = reqUrl.pathname.replace(/^\/ws\/?/, '').replace(/^\/+/, '');
+      roomParam = pathname || 'mobile-app-sprint';
+    }
+    const authToken = reqUrl.searchParams.get('token') || '';
+
+    const room = getOrCreateRoom(roomParam);
+    if (
+      room.passwordHash &&
+      !verifyRoomToken(authToken, room.name, room.passwordHash, tokenSecret)
+    ) {
+      ws.close(4001, 'Unauthorized room password');
+      return;
+    }
+
+    room.conns.set(ws, new Set());
+
+    const syncEncoder = encoding.createEncoder();
+    encoding.writeVarUint(syncEncoder, MESSAGE_SYNC);
+    syncProtocol.writeSyncStep1(syncEncoder, room.doc);
+    sendBinary(ws, encoding.toUint8Array(syncEncoder));
+
+    const awarenessStates = room.awareness.getStates();
+    if (awarenessStates.size > 0) {
+      const awarenessEncoder = encoding.createEncoder();
+      encoding.writeVarUint(awarenessEncoder, MESSAGE_AWARENESS);
+      encoding.writeVarUint8Array(
+        awarenessEncoder,
+        awarenessProtocol.encodeAwarenessUpdate(room.awareness, Array.from(awarenessStates.keys()))
+      );
+      sendBinary(ws, encoding.toUint8Array(awarenessEncoder));
+    }
+
+    const presenceEncoder = encoding.createEncoder();
+    encoding.writeVarUint(presenceEncoder, MESSAGE_PRESENCE);
+    encoding.writeVarString(presenceEncoder, JSON.stringify(getUniqueMembers(room)));
+    sendBinary(ws, encoding.toUint8Array(presenceEncoder));
+
+    ws.on('message', (rawData) => {
+      const uint8 =
+        rawData instanceof Uint8Array
+          ? rawData
+          : Array.isArray(rawData)
+            ? new Uint8Array(Buffer.concat(rawData))
+            : new Uint8Array(rawData as ArrayBuffer);
+      handleMessage(ws, room, uint8);
+    });
+
+    ws.on('close', () => {
+      closeConnection(ws, room);
+    });
+
+    ws.on('error', () => {
+      closeConnection(ws, room);
+    });
   });
 
-  const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-  let roomParam = reqUrl.searchParams.get('room') || '';
-  if (!roomParam) {
-    const pathname = reqUrl.pathname.replace(/^\/ws\/?/, '').replace(/^\/+/, '');
-    roomParam = pathname || 'mobile-app-sprint';
-  }
-  const authToken = reqUrl.searchParams.get('token') || '';
+  const close = async (): Promise<void> => {
+    clearInterval(heartbeatTimer);
+    for (const room of rooms.values()) {
+      for (const ws of Array.from(room.conns.keys())) {
+        try {
+          ws.close();
+        } catch {
+          // ignore
+        }
+      }
+      persistRoomNow(room);
+    }
+    await new Promise<void>((resolve) => wss.close(() => resolve()));
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  };
 
-  const room = getOrCreateRoom(roomParam);
-  if (room.passwordHash && authToken !== room.passwordHash) {
-    ws.close(4001, 'Unauthorized room password');
-    return;
-  }
-  room.conns.set(ws, new Set());
+  const start = async (): Promise<SyncServerHandle> => {
+    await new Promise<void>((resolve) => {
+      const onListen = () => {
+        const addr = server.address();
+        const boundPort = addr && typeof addr === 'object' ? addr.port : port;
+        if (options.port === undefined) {
+          console.log(
+            `[sync-server] PulseCanvas Yjs WebSocket server listening on http://localhost:${boundPort}`
+          );
+        }
+        resolve();
+      };
+      if (host) {
+        server.listen(port, host, onListen);
+      } else {
+        server.listen(port, onListen);
+      }
+    });
+    const addr = server.address();
+    const boundPort = addr && typeof addr === 'object' ? addr.port : port;
+    return { server, wss, port: boundPort, close };
+  };
 
-  // Send SyncStep1 so client replies with missing updates and requests ours
-  const syncEncoder = encoding.createEncoder();
-  encoding.writeVarUint(syncEncoder, MESSAGE_SYNC);
-  syncProtocol.writeSyncStep1(syncEncoder, room.doc);
-  sendBinary(ws, encoding.toUint8Array(syncEncoder));
+  return { server, wss, start, close };
+}
 
-  // Send existing awareness states (other active teammates)
-  const awarenessStates = room.awareness.getStates();
-  if (awarenessStates.size > 0) {
-    const awarenessEncoder = encoding.createEncoder();
-    encoding.writeVarUint(awarenessEncoder, MESSAGE_AWARENESS);
-    encoding.writeVarUint8Array(
-      awarenessEncoder,
-      awarenessProtocol.encodeAwarenessUpdate(room.awareness, Array.from(awarenessStates.keys()))
-    );
-    sendBinary(ws, encoding.toUint8Array(awarenessEncoder));
-  }
+const isEntrypoint =
+  typeof process !== 'undefined' &&
+  Array.isArray(process.argv) &&
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
-  // Send authoritative presence list for this room
-  const presenceEncoder = encoding.createEncoder();
-  encoding.writeVarUint(presenceEncoder, MESSAGE_PRESENCE);
-  encoding.writeVarString(presenceEncoder, JSON.stringify(getUniqueMembers(room)));
-  sendBinary(ws, encoding.toUint8Array(presenceEncoder));
-
-  ws.on('message', (rawData) => {
-    const uint8 =
-      rawData instanceof Uint8Array
-        ? rawData
-        : Array.isArray(rawData)
-          ? new Uint8Array(Buffer.concat(rawData))
-          : new Uint8Array(rawData as ArrayBuffer);
-    handleMessage(ws, room, uint8);
-  });
-
-  ws.on('close', () => {
-    closeConnection(ws, room);
-  });
-
-  ws.on('error', () => {
-    closeConnection(ws, room);
-  });
-});
-
-server.listen(PORT, () => {
-  console.log(`[sync-server] PulseCanvas Yjs WebSocket server listening on http://localhost:${PORT}`);
-});
+if (isEntrypoint) {
+  void createSyncServer().start();
+}

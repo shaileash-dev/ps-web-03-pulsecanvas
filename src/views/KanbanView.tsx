@@ -1,6 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { Plus, Trash2, User } from 'lucide-react';
-import { CanvasItemSnapshot, TaskPriority, TaskStatus } from '../crdt/docSchema';
+import {
+  CanvasItemSnapshot,
+  findContainingFrameName,
+  TaskPriority,
+  TaskStatus,
+} from '../crdt/docSchema';
 import { StudioStore } from '../crdt/studioStore';
 import { translator } from '../i18n/translator';
 
@@ -22,20 +27,6 @@ const PRIORITY_NEXT: Record<TaskPriority, TaskPriority> = {
   medium: 'high',
   high: 'low',
 };
-
-function findParentFrameName(
-  item: CanvasItemSnapshot,
-  frames: CanvasItemSnapshot[]
-): string | null {
-  const cx = item.x + item.width / 2;
-  const cy = item.y + item.height / 2;
-  for (const f of frames) {
-    if (cx >= f.x && cx <= f.x + f.width && cy >= f.y && cy <= f.y + f.height) {
-      return f.title || 'Layout Box';
-    }
-  }
-  return null;
-}
 
 export const KanbanView: React.FC<KanbanViewProps> = ({
   store,
@@ -88,7 +79,8 @@ export const KanbanView: React.FC<KanbanViewProps> = ({
         <div>
           <h2 className="morph-view-title">Kanban Board Mode</h2>
           <p className="morph-view-subtitle">
-            Drag cards between To Do, In Progress, and Done — changes sync live with Canvas, Table, and Mind Map.
+            Drag cards between To Do, In Progress, and Done — changes sync live with Canvas, Table,
+            and Mind Map.
           </p>
         </div>
       </div>
@@ -126,7 +118,7 @@ export const KanbanView: React.FC<KanbanViewProps> = ({
 
               <div className="kanban-cards">
                 {colItems.map((card) => {
-                  const frameName = findParentFrameName(card, frames);
+                  const frameName = findContainingFrameName(card, frames);
                   const display = translator.getDisplayText(
                     card.text || `(${card.type})`,
                     preferredLang,

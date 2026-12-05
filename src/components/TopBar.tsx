@@ -101,9 +101,11 @@ export const TopBar: React.FC<TopBarProps> = ({
         <div className="divider-v" />
 
         <button
+          type="button"
           className="pill-btn"
           onClick={handleCopyInvite}
           title="Copy clan room invite link to open in another tab or device"
+          aria-label={`Copy clan room invite link for ${roomName}`}
         >
           <span className="room-label">Clan:</span>
           <span className="room-name">{roomName}</span>
@@ -125,6 +127,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <div className="undo-group">
           <button
+            type="button"
             className="icon-btn"
             onClick={() => {
               clashAudio.playUndo();
@@ -138,6 +141,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             {undoState.undoCount > 0 && <span className="badge-count">{undoState.undoCount}</span>}
           </button>
           <button
+            type="button"
             className="icon-btn"
             onClick={() => {
               clashAudio.playUndo();
@@ -145,6 +149,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             }}
             disabled={!undoState.canRedo}
             title="My Personal Redo (Cmd/Ctrl+Shift+Z)"
+            aria-label="My Personal Redo"
           >
             <Redo2 size={16} />
           </button>
@@ -235,6 +240,12 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             className="peers-cluster"
             onClick={() => setShowMembers((v) => !v)}
+            aria-expanded={showMembers}
+            aria-label={
+              isConnected
+                ? `${peers.length + 1} collaborators online. Toggle collaborator list`
+                : 'Offline mode, 1 local collaborator. Toggle collaborator list'
+            }
             title={
               isConnected
                 ? `${peers.length + 1} collaborator(s) currently online in this room (click to view list)`
@@ -242,7 +253,11 @@ export const TopBar: React.FC<TopBarProps> = ({
             }
           >
             <Users size={14} className="peers-icon" />
-            <span>{isConnected ? `${peers.length + 1} ${peers.length === 0 ? 'chief' : 'chiefs'}` : '1 local'}</span>
+            <span>
+              {isConnected
+                ? `${peers.length + 1} ${peers.length === 0 ? 'chief' : 'chiefs'}`
+                : '1 local'}
+            </span>
             {isConnected && peers.length > 0 && (
               <div className="peer-avatars">
                 {peers.slice(0, 6).map((peer) => {
@@ -267,9 +282,11 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
 
           {showMembers && (
-            <div className="peers-popover">
+            <div className="peers-popover" role="region" aria-label="Room collaborators">
               <div className="peers-popover-title">
-                {isConnected ? `Online in "${roomName}" (${peers.length + 1})` : 'Offline Mode (1 local)'}
+                {isConnected
+                  ? `Online in "${roomName}" (${peers.length + 1})`
+                  : 'Offline Mode (1 local)'}
               </div>
               <div className="peers-popover-list">
                 <div className="peers-popover-item">
@@ -315,10 +332,12 @@ export const TopBar: React.FC<TopBarProps> = ({
         <AudioControls />
 
         <button
+          type="button"
           onClick={() => {
             clashAudio.playClick();
             onToggleOffline();
           }}
+          aria-pressed={isOffline}
           className={`sync-btn ${isOffline ? 'sync-offline' : isConnected ? 'sync-online' : 'sync-connecting'}`}
           title={
             isOffline

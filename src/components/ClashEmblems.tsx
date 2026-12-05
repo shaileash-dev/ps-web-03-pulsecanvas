@@ -19,16 +19,37 @@ export const ClashShieldSvg: React.FC<IconProps> = ({ size = 32, className }) =>
     aria-hidden="true"
   >
     <defs>
-      <linearGradient id="clashGoldRim" x1="12" y1="6" x2="52" y2="58" gradientUnits="userSpaceOnUse">
+      <linearGradient
+        id="clashGoldRim"
+        x1="12"
+        y1="6"
+        x2="52"
+        y2="58"
+        gradientUnits="userSpaceOnUse"
+      >
         <stop offset="0%" stopColor="#FFF1A8" />
         <stop offset="45%" stopColor="#F5B82E" />
         <stop offset="100%" stopColor="#9A5404" />
       </linearGradient>
-      <linearGradient id="clashCream" x1="14" y1="12" x2="32" y2="52" gradientUnits="userSpaceOnUse">
+      <linearGradient
+        id="clashCream"
+        x1="14"
+        y1="12"
+        x2="32"
+        y2="52"
+        gradientUnits="userSpaceOnUse"
+      >
         <stop offset="0%" stopColor="#FFFDF5" />
         <stop offset="100%" stopColor="#D7C8A3" />
       </linearGradient>
-      <linearGradient id="clashCrimson" x1="32" y1="12" x2="50" y2="52" gradientUnits="userSpaceOnUse">
+      <linearGradient
+        id="clashCrimson"
+        x1="32"
+        y1="12"
+        x2="50"
+        y2="52"
+        gradientUnits="userSpaceOnUse"
+      >
         <stop offset="0%" stopColor="#EF3E36" />
         <stop offset="100%" stopColor="#9B1111" />
       </linearGradient>
@@ -73,7 +94,14 @@ export const ClashShieldSvg: React.FC<IconProps> = ({ size = 32, className }) =>
 );
 
 export const ClashElixirSvg: React.FC<IconProps> = ({ size = 16, className }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    className={className}
+    aria-hidden="true"
+  >
     <path
       d="M12 2.2C12 2.2 5.2 10.1 5.2 14.9C5.2 18.8 8.2 21.8 12 21.8C15.8 21.8 18.8 18.8 18.8 14.9C18.8 10.1 12 2.2 12 2.2Z"
       fill="#C026D3"

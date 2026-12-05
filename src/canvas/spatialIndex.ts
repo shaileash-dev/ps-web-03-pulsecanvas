@@ -158,7 +158,12 @@ export class SpatialGrid {
       // Very zoomed out: direct linear cull is faster than hashing hundreds of cells
       return this.orderedItems.filter((item) => {
         const b = getItemBounds(item, this.byId);
-        return !(b.maxX < rect.minX || b.minX > rect.maxX || b.maxY < rect.minY || b.minY > rect.maxY);
+        return !(
+          b.maxX < rect.minX ||
+          b.minX > rect.maxX ||
+          b.maxY < rect.minY ||
+          b.minY > rect.maxY
+        );
       });
     }
 
@@ -171,7 +176,12 @@ export class SpatialGrid {
         if (seen.has(item.id)) continue;
         seen.add(item.id);
         const b = getItemBounds(item, this.byId);
-        if (!(b.maxX < rect.minX || b.minX > rect.maxX || b.maxY < rect.minY || b.minY > rect.maxY)) {
+        if (!(
+          b.maxX < rect.minX ||
+          b.minX > rect.maxX ||
+          b.maxY < rect.minY ||
+          b.minY > rect.maxY
+        )) {
           results.push(item);
         }
       }
@@ -188,7 +198,12 @@ export class SpatialGrid {
     return results;
   }
 
-  hitTestPoint(wx: number, wy: number, tolerance = 10, skipFrames = false): CanvasItemSnapshot | null {
+  hitTestPoint(
+    wx: number,
+    wy: number,
+    tolerance = 10,
+    skipFrames = false
+  ): CanvasItemSnapshot | null {
     const cx = Math.floor(wx / CELL_SIZE);
     const cy = Math.floor(wy / CELL_SIZE);
     const candidates: CanvasItemSnapshot[] = [];
@@ -254,11 +269,21 @@ export class SpatialGrid {
         }
       } else if (item.type === 'frame') {
         // Frames hit on title bar or border, or inside if nothing else is above
-        if (wx >= item.x && wx <= item.x + item.width && wy >= item.y && wy <= item.y + item.height) {
+        if (
+          wx >= item.x &&
+          wx <= item.x + item.width &&
+          wy >= item.y &&
+          wy <= item.y + item.height
+        ) {
           return item;
         }
       } else {
-        if (wx >= item.x && wx <= item.x + item.width && wy >= item.y && wy <= item.y + item.height) {
+        if (
+          wx >= item.x &&
+          wx <= item.x + item.width &&
+          wy >= item.y &&
+          wy <= item.y + item.height
+        ) {
           return item;
         }
       }
@@ -274,7 +299,13 @@ export class SpatialGrid {
   ): { item: CanvasItemSnapshot; side: AnchorSide; x: number; y: number } | null {
     const cx = Math.floor(wx / CELL_SIZE);
     const cy = Math.floor(wy / CELL_SIZE);
-    let best: { item: CanvasItemSnapshot; side: AnchorSide; x: number; y: number; dist: number } | null = null;
+    let best: {
+      item: CanvasItemSnapshot;
+      side: AnchorSide;
+      x: number;
+      y: number;
+      dist: number;
+    } | null = null;
 
     const sides: AnchorSide[] = ['top', 'right', 'bottom', 'left'];
     for (let dx = -1; dx <= 1; dx++) {

@@ -38,15 +38,20 @@ export const Toolbar: React.FC<ToolbarProps> = ({ activeTool, onSelectTool }) =>
       {TOOLS.map((tool) => (
         <button
           key={tool.id}
+          type="button"
           onClick={() => {
             clashAudio.playClick();
             onSelectTool(tool.id);
           }}
           className={`tool-btn ${activeTool === tool.id ? 'tool-btn-active' : ''}`}
           title={`${tool.label} (${tool.shortcut})`}
+          aria-label={`${tool.label} (${tool.shortcut})`}
+          aria-pressed={activeTool === tool.id}
         >
           {tool.icon}
-          <span className="tool-shortcut">{tool.shortcut}</span>
+          <span className="tool-shortcut" aria-hidden="true">
+            {tool.shortcut}
+          </span>
         </button>
       ))}
     </aside>

@@ -68,7 +68,8 @@ export const TableView: React.FC<TableViewProps> = ({
         <div>
           <h2 className="morph-view-title">Table Mode (Live Spreadsheet)</h2>
           <p className="morph-view-subtitle">
-            Edit any cell inline — updates immediately across Canvas, Kanban, and Mind Map via Yjs CRDT.
+            Edit any cell inline — updates immediately across Canvas, Kanban, and Mind Map via Yjs
+            CRDT.
           </p>
         </div>
 
@@ -133,6 +134,7 @@ export const TableView: React.FC<TableViewProps> = ({
                   <td className="table-content-cell">
                     <input
                       className="table-cell-input"
+                      aria-label={`Content for ${row.type} row ${idx + 1}`}
                       value={rawText}
                       onChange={(e) =>
                         store.updateItemText(row.id, isFrame ? 'title' : 'text', e.target.value)
@@ -148,6 +150,7 @@ export const TableView: React.FC<TableViewProps> = ({
                     ) : (
                       <select
                         className={`table-status-select status-${row.status}`}
+                        aria-label={`Status for ${rawText || `row ${idx + 1}`}`}
                         value={row.status}
                         onChange={(e) =>
                           store.updateItemProps(row.id, { status: e.target.value as TaskStatus })
@@ -165,6 +168,7 @@ export const TableView: React.FC<TableViewProps> = ({
                     ) : (
                       <select
                         className={`table-priority-select priority-${row.priority}`}
+                        aria-label={`Priority for ${rawText || `row ${idx + 1}`}`}
                         value={row.priority}
                         onChange={(e) =>
                           store.updateItemProps(row.id, {
@@ -184,6 +188,7 @@ export const TableView: React.FC<TableViewProps> = ({
                     ) : (
                       <input
                         className="table-cell-input"
+                        aria-label={`Assignee for ${rawText || `row ${idx + 1}`}`}
                         value={row.assignee}
                         placeholder="Unassigned"
                         onChange={(e) =>
@@ -200,6 +205,7 @@ export const TableView: React.FC<TableViewProps> = ({
                       className="table-delete-btn"
                       onClick={() => store.deleteItems([row.id])}
                       title="Delete item"
+                      aria-label={`Delete ${rawText || `${row.type} row ${idx + 1}`}`}
                     >
                       <Trash2 size={14} />
                     </button>

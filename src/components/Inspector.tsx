@@ -38,15 +38,19 @@ export const Inspector: React.FC<InspectorProps> = ({
   };
 
   return (
-    <aside className="inspector">
+    <aside className="inspector" aria-label="Selected item inspector">
       <div className="inspector-header">
         <span className="inspector-title">
-          {selectedItems.length === 1 ? primary.type.toUpperCase() : `${selectedItems.length} ITEMS`}
+          {selectedItems.length === 1
+            ? primary.type.toUpperCase()
+            : `${selectedItems.length} ITEMS`}
         </span>
         <button
+          type="button"
           className="inspector-delete-btn"
           onClick={onDeleteSelected}
           title="Delete selected (Backspace)"
+          aria-label="Delete selected items"
         >
           <Trash2 size={15} />
         </button>
@@ -59,9 +63,12 @@ export const Inspector: React.FC<InspectorProps> = ({
             {FILL_SWATCHES.map((sw) => (
               <button
                 key={sw.fill}
+                type="button"
                 className={`swatch-btn ${primary.fill === sw.fill ? 'swatch-active' : ''}`}
                 style={{ backgroundColor: sw.fill, borderColor: sw.stroke }}
                 title={sw.label}
+                aria-label={`${sw.label} color theme`}
+                aria-pressed={primary.fill === sw.fill}
                 onClick={() =>
                   applyToAll(
                     primary.type === 'frame'
@@ -85,8 +92,11 @@ export const Inspector: React.FC<InspectorProps> = ({
               {['#38BDF8', '#34D399', '#FACC15', '#FB7185', '#A78BFA', '#F8FAFC'].map((c) => (
                 <button
                   key={c}
+                  type="button"
                   className={`swatch-btn ${primary.stroke === c ? 'swatch-active' : ''}`}
                   style={{ backgroundColor: c, borderColor: '#FFFFFF' }}
+                  aria-label={`Stroke color ${c}`}
+                  aria-pressed={primary.stroke === c}
                   onClick={() => applyToAll({ stroke: c })}
                 />
               ))}
@@ -101,7 +111,9 @@ export const Inspector: React.FC<InspectorProps> = ({
                   {[2, 4, 7].map((w) => (
                     <button
                       key={w}
+                      type="button"
                       className={`size-pill ${primary.strokeWidth === w ? 'size-pill-active' : ''}`}
+                      aria-pressed={primary.strokeWidth === w}
                       onClick={() => applyToAll({ strokeWidth: w })}
                     >
                       {w}px
@@ -136,7 +148,10 @@ export const Inspector: React.FC<InspectorProps> = ({
             {[13, 15, 18, 22].map((sz) => (
               <button
                 key={sz}
+                type="button"
                 className={`size-pill ${primary.fontSize === sz ? 'size-pill-active' : ''}`}
+                aria-label={`Text size ${sz} pixels`}
+                aria-pressed={primary.fontSize === sz}
                 onClick={() => applyToAll({ fontSize: sz })}
               >
                 {sz}
@@ -152,6 +167,7 @@ export const Inspector: React.FC<InspectorProps> = ({
             <div className="inspector-label">Task Status</div>
             <select
               className="inspector-select"
+              aria-label="Task status"
               value={primary.status}
               onChange={(e) => applyToAll({ status: e.target.value as TaskStatus })}
             >
@@ -167,7 +183,9 @@ export const Inspector: React.FC<InspectorProps> = ({
               {(['low', 'medium', 'high'] as TaskPriority[]).map((p) => (
                 <button
                   key={p}
+                  type="button"
                   className={`size-pill ${primary.priority === p ? 'size-pill-active' : ''}`}
+                  aria-pressed={primary.priority === p}
                   onClick={() => applyToAll({ priority: p })}
                 >
                   {p[0].toUpperCase() + p.slice(1)}
@@ -180,6 +198,7 @@ export const Inspector: React.FC<InspectorProps> = ({
             <div className="inspector-label">Assigned Person</div>
             <input
               className="inspector-input"
+              aria-label="Assigned person"
               value={primary.assignee}
               placeholder="Unassigned..."
               maxLength={28}
@@ -193,15 +212,13 @@ export const Inspector: React.FC<InspectorProps> = ({
         <div className="inspector-label">Layering</div>
         <div className="layer-row">
           <button
+            type="button"
             className="layer-btn"
             onClick={() => applyToAll({ zIndex: Date.now() })}
           >
             <ArrowUpToLine size={14} /> Front
           </button>
-          <button
-            className="layer-btn"
-            onClick={() => applyToAll({ zIndex: 1 })}
-          >
+          <button type="button" className="layer-btn" onClick={() => applyToAll({ zIndex: 1 })}>
             <ArrowDownToLine size={14} /> Back
           </button>
         </div>

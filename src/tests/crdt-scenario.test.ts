@@ -265,22 +265,58 @@ describe('PS-WEB-03 CRDT Offline Merge & Personal Undo', () => {
 
     const shape1 = createItemInDoc(
       doc,
-      { id: 's1', type: 'rect', x: 100, y: 100, width: 160, height: 120, text: 'Frontend', createdBy: 'Alice' },
+      {
+        id: 's1',
+        type: 'rect',
+        x: 100,
+        y: 100,
+        width: 160,
+        height: 120,
+        text: 'Frontend',
+        createdBy: 'Alice',
+      },
       origin
     );
     const shape2 = createItemInDoc(
       doc,
-      { id: 's2', type: 'rect', x: 280, y: 100, width: 160, height: 120, text: 'Backend', createdBy: 'Alice' },
+      {
+        id: 's2',
+        type: 'rect',
+        x: 280,
+        y: 100,
+        width: 160,
+        height: 120,
+        text: 'Backend',
+        createdBy: 'Alice',
+      },
       origin
     );
     const frameBg = createItemInDoc(
       doc,
-      { id: 'f1', type: 'frame', x: 50, y: 50, width: 500, height: 300, title: 'System', createdBy: 'Alice' },
+      {
+        id: 'f1',
+        type: 'frame',
+        x: 50,
+        y: 50,
+        width: 500,
+        height: 300,
+        title: 'System',
+        createdBy: 'Alice',
+      },
       origin
     );
     const overlay = createItemInDoc(
       doc,
-      { id: 'ov', type: 'sticky', x: 180, y: 110, width: 180, height: 100, text: '+ Auth Token', createdBy: 'Alice' },
+      {
+        id: 'ov',
+        type: 'sticky',
+        x: 180,
+        y: 110,
+        width: 180,
+        height: 100,
+        text: '+ Auth Token',
+        createdBy: 'Alice',
+      },
       origin
     );
     undo.stopCapturing();
@@ -364,7 +400,16 @@ describe('PS-WEB-03 CRDT Offline Merge & Personal Undo', () => {
 
     const frameId = createItemInDoc(
       doc,
-      { id: 'f-bg', type: 'frame', x: 0, y: 0, width: 500, height: 400, title: 'Sketchpad', createdBy: 'Alice' },
+      {
+        id: 'f-bg',
+        type: 'frame',
+        x: 0,
+        y: 0,
+        width: 500,
+        height: 400,
+        title: 'Sketchpad',
+        createdBy: 'Alice',
+      },
       origin
     );
     const penId = createItemInDoc(
