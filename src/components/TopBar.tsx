@@ -15,6 +15,8 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
+import { clashAudio } from '../audio/clashAudio';
+import { AudioControls } from './AudioControls';
 import { ClashElixirSvg, ClashShieldSvg } from './ClashEmblems';
 import { WorkspaceMode } from '../canvas/types';
 import { PeerAwarenessState } from '../crdt/studioStore';
@@ -74,6 +76,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   const [showMembers, setShowMembers] = useState(false);
 
   const handleCopyInvite = () => {
+    clashAudio.playClick();
     const url = new URL(window.location.href);
     url.searchParams.set('room', roomName);
     navigator.clipboard?.writeText(url.toString());
@@ -110,7 +113,10 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           className="pill-btn"
-          onClick={onReturnToLobby}
+          onClick={() => {
+            clashAudio.playClick();
+            onReturnToLobby();
+          }}
           title="Return to Lobby to create or join another room"
         >
           <DoorOpen size={14} />
@@ -120,7 +126,10 @@ export const TopBar: React.FC<TopBarProps> = ({
         <div className="undo-group">
           <button
             className="icon-btn"
-            onClick={onUndo}
+            onClick={() => {
+              clashAudio.playUndo();
+              onUndo();
+            }}
             disabled={!undoState.canUndo}
             title="My Personal Undo (Cmd/Ctrl+Z) — reverses only your edits"
           >
@@ -130,7 +139,10 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
           <button
             className="icon-btn"
-            onClick={onRedo}
+            onClick={() => {
+              clashAudio.playUndo();
+              onRedo();
+            }}
             disabled={!undoState.canRedo}
             title="My Personal Redo (Cmd/Ctrl+Shift+Z)"
           >
@@ -146,7 +158,10 @@ export const TopBar: React.FC<TopBarProps> = ({
               role="tab"
               aria-selected={workspaceMode === m.id}
               className={`mode-btn ${workspaceMode === m.id ? 'mode-btn-active' : ''}`}
-              onClick={() => onWorkspaceModeChange(m.id)}
+              onClick={() => {
+                clashAudio.playClick();
+                onWorkspaceModeChange(m.id);
+              }}
               title={`Switch to ${m.label} Mode (same live CRDT data)`}
             >
               {m.icon}
@@ -158,7 +173,10 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           className="ai-summary-btn"
-          onClick={onOpenSummary}
+          onClick={() => {
+            clashAudio.playElixirMagic();
+            onOpenSummary();
+          }}
           title="AI Summarize everything on this creative space"
         >
           <ClashElixirSvg size={15} />
@@ -169,7 +187,10 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             className="pill-btn export-quick-btn"
-            onClick={onExportPng}
+            onClick={() => {
+              clashAudio.playClick();
+              onExportPng();
+            }}
             title="Export Full Board as High-DPI PNG"
           >
             <Download size={14} />
@@ -291,8 +312,13 @@ export const TopBar: React.FC<TopBarProps> = ({
           )}
         </div>
 
+        <AudioControls />
+
         <button
-          onClick={onToggleOffline}
+          onClick={() => {
+            clashAudio.playClick();
+            onToggleOffline();
+          }}
           className={`sync-btn ${isOffline ? 'sync-offline' : isConnected ? 'sync-online' : 'sync-connecting'}`}
           title={
             isOffline

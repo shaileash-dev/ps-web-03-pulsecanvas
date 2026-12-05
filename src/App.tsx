@@ -11,6 +11,7 @@ import { KanbanView } from './views/KanbanView';
 import { MindMapView } from './views/MindMapView';
 import { TableView } from './views/TableView';
 import { clusterPenStrokes, recognizePenClusters } from './ai/handwriting';
+import { clashAudio } from './audio/clashAudio';
 import { BoardSummary, summarizeCreativeSpace } from './ai/summarizer';
 import { exportBoardPng } from './export/exporters';
 import { CanvasItemSnapshot } from './crdt/docSchema';
@@ -222,6 +223,7 @@ export const App: React.FC = () => {
       }
       store.deleteItems(toDelete);
       store.stopUndoCapturing();
+      clashAudio.playElixirMagic();
       setSelectedIds(createdIds);
     } finally {
       setConvertingPen(false);

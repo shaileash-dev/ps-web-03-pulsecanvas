@@ -3036,3 +3036,67 @@ body,
 .pen-palette-divider {
   background: rgba(223, 163, 54, 0.42);
 }
+
+/* Clash Village BGM & SFX Controls */
+.intro-audio-corner {
+  position: fixed;
+  top: 18px;
+  right: 22px;
+  z-index: 10;
+}
+
+.lobby-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.audio-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  background: rgba(34, 19, 8, 0.9);
+  border: 1.5px solid rgba(223, 163, 54, 0.62);
+  box-shadow: inset 0 1px 0 rgba(255, 224, 140, 0.16);
+}
+
+.audio-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.08s ease, filter 0.14s ease;
+}
+
+.audio-btn:active {
+  transform: translateY(1px);
+}
+
+.audio-btn-active {
+  background: linear-gradient(180deg, #ffe66d 0%, #dc8909 100%);
+  border-color: #fff6b8;
+  color: #2d1603;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+.audio-btn-muted {
+  background: transparent;
+  color: #a68b67;
+  opacity: 0.72;
+}
+
+.audio-btn-muted:hover {
+  opacity: 1;
+  color: #fde68a;
+}
+
+.audio-label {
+  letter-spacing: 0.03em;
+}

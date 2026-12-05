@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { HelpCircle, Layers } from 'lucide-react';
+import { clashAudio } from '../audio/clashAudio';
 import { AnchorSide, CanvasItemSnapshot } from '../crdt/docSchema';
 import { PeerAwarenessState, StudioStore } from '../crdt/studioStore';
 import { renderCanvas } from './renderer';
@@ -296,12 +297,12 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
         e.preventDefault();
-        store.undo();
+        if (store.undo()) clashAudio.playUndo();
         return;
       }
       if ((mod && e.key.toLowerCase() === 'z' && e.shiftKey) || (mod && e.key.toLowerCase() === 'y')) {
         e.preventDefault();
-        store.redo();
+        if (store.redo()) clashAudio.playUndo();
         return;
       }
 
@@ -309,6 +310,7 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
         if (selectedSetRef.current.size > 0) {
           e.preventDefault();
           store.deleteItems(Array.from(selectedSetRef.current));
+          clashAudio.playErase();
           onSelectedIdsChange([]);
         }
         return;
@@ -516,6 +518,7 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
 
     if (batch.length > 0) {
       store.deleteItems(batch);
+      clashAudio.playErase();
       const nextSelected = Array.from(selectedSetRef.current).filter((id) => !erasedIds.has(id));
       if (nextSelected.length !== selectedSetRef.current.size) {
         onSelectedIdsChange(nextSelected);
@@ -571,6 +574,7 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
         title: cfg.title,
       });
       store.stopUndoCapturing();
+      clashAudio.playPlace();
       onSelectedIdsChange([newId]);
       onSelectTool('select');
       setEditingId(newId);
@@ -879,6 +883,7 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
             );
             store.stopUndoCapturing();
             if (updated.length > 0) {
+              clashAudio.playElixirMagic();
               setMergeNotice(
                 `Added content onto ${updated.length} overlapped shape${updated.length > 1 ? 's' : ''}`
               );
@@ -921,6 +926,7 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
           stroke: '#38BDF8',
         });
         store.stopUndoCapturing();
+        clashAudio.playPlace();
         onSelectedIdsChange([id]);
       }
       onSelectTool('select');
@@ -951,6 +957,7 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
           strokeWidth: penWidthRef.current,
         });
         store.stopUndoCapturing();
+        clashAudio.playInkFinish();
       }
     } else if (drag.kind === 'eraser') {
       if (drag.erasedIds.size > 0) {

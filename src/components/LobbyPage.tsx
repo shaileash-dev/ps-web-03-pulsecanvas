@@ -12,6 +12,8 @@ import {
   Users,
   WifiOff,
 } from 'lucide-react';
+import { clashAudio } from '../audio/clashAudio';
+import { AudioControls } from './AudioControls';
 import { ClashShieldSvg } from './ClashEmblems';
 
 export interface LobbyRoomInfo {
@@ -219,10 +221,12 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
         error?: string;
       };
       if (!resp.ok || !data.ok) {
+        clashAudio.playError();
         setError(data.error || 'Unable to enter room.');
         return;
       }
 
+      clashAudio.playEnterHall();
       onEnterRoom({
         roomName: data.room || trimmedRoom,
         userName: trimmedUser,
@@ -230,6 +234,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
       });
     } catch {
       // Offline local fallback when server is unreachable
+      clashAudio.playEnterHall();
       onEnterRoom({
         roomName: trimmedRoom.replace(/[^a-zA-Z0-9_-]/g, '_'),
         userName: trimmedUser,
@@ -250,8 +255,20 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
       <div className="lobby-bg-scrim" aria-hidden="true" />
       <canvas ref={bgCanvasRef} className="lobby-bg-canvas" />
 
+      {showIntro && (
+        <div className="intro-audio-corner">
+          <AudioControls />
+        </div>
+      )}
+
       {showIntro ? (
-        <div className="intro-stage" onClick={() => setShowIntro(false)}>
+        <div
+          className="intro-stage"
+          onClick={() => {
+            clashAudio.playClick();
+            setShowIntro(false);
+          }}
+        >
           <div className="intro-badge">PS-WEB-03 • CLAN WAR STRATEGY STUDIO</div>
 
           <div className="clash-logo-lockup">
@@ -279,6 +296,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
             className="intro-enter-btn"
             onClick={(e) => {
               e.stopPropagation();
+              clashAudio.playClick();
               setShowIntro(false);
             }}
           >
@@ -296,13 +314,19 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                 <div className="lobby-brand-sub">Forge a password-locked War Room or join an active Clan</div>
               </div>
             </div>
-            <button
-              type="button"
-              className="lobby-replay-btn"
-              onClick={() => setShowIntro(true)}
-            >
-              Replay Intro
-            </button>
+            <div className="lobby-header-actions">
+              <AudioControls />
+              <button
+                type="button"
+                className="lobby-replay-btn"
+                onClick={() => {
+                  clashAudio.playClick();
+                  setShowIntro(true);
+                }}
+              >
+                Replay Intro
+              </button>
+            </div>
           </div>
 
           <div className="lobby-grid">
@@ -315,6 +339,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                   aria-selected={mode === 'create'}
                   className={`lobby-tab ${mode === 'create' ? 'lobby-tab-active' : ''}`}
                   onClick={() => {
+                    clashAudio.playClick();
                     setMode('create');
                     setError(null);
                   }}
@@ -328,6 +353,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                   aria-selected={mode === 'join'}
                   className={`lobby-tab ${mode === 'join' ? 'lobby-tab-active' : ''}`}
                   onClick={() => {
+                    clashAudio.playClick();
                     setMode('join');
                     setError(null);
                   }}
@@ -357,7 +383,10 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                     <button
                       type="button"
                       className="lobby-dice-btn"
-                      onClick={() => setRoomName(generateRoomSlug())}
+                      onClick={() => {
+                        clashAudio.playClick();
+                        setRoomName(generateRoomSlug());
+                      }}
                     >
                       <Dices size={13} /> Random ID
                     </button>
