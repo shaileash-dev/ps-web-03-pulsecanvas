@@ -1,5 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { HelpCircle, Layers } from 'lucide-react';
+import {
+  clusterPenStrokes,
+  computeLegibleTextPlacement,
+  recognizePenClusters,
+} from '../ai/handwriting';
 import { clashAudio } from '../audio/clashAudio';
 import { AnchorSide, CanvasItemSnapshot } from '../crdt/docSchema';
 import { PeerAwarenessState, StudioStore } from '../crdt/studioStore';
@@ -133,7 +138,29 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
   const [penWidth, setPenWidth] = useState<number>(4);
   const penColorRef = useRef<string>('#38BDF8');
   const penWidthRef = useRef<number>(4);
+  const [autoInkToText, setAutoInkToText] = useState<boolean>(true);
+  const autoInkToTextRef = useRef<boolean>(true);
+  const pendingInkIdsRef = useRef<Set<string>>(new Set());
+  const autoInkTimerRef = useRef<number | null>(null);
   const [showShortcuts, setShowShortcuts] = useState<boolean>(false);
+
+  useEffect(() => {
+    autoInkToTextRef.current = autoInkToText;
+    if (!autoInkToText && autoInkTimerRef.current !== null) {
+      window.clearTimeout(autoInkTimerRef.current);
+      autoInkTimerRef.current = null;
+      pendingInkIdsRef.current.clear();
+    }
+  }, [autoInkToText]);
+
+  useEffect(() => {
+    return () => {
+      if (autoInkTimerRef.current !== null) {
+        window.clearTimeout(autoInkTimerRef.current);
+      }
+      pendingInkIdsRef.current.clear();
+    };
+  }, [store]);
 
   useEffect(() => {
     penColorRef.current = penColor;
@@ -582,6 +609,10 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
     }
 
     if (activeTool === 'pen') {
+      if (autoInkTimerRef.current !== null) {
+        window.clearTimeout(autoInkTimerRef.current);
+        autoInkTimerRef.current = null;
+      }
       dragModeRef.current = {
         kind: 'pen',
         points: [[world.x, world.y]],
@@ -946,7 +977,7 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
           Number(((px - minX) / w).toFixed(4)),
           Number(((py - minY) / h).toFixed(4)),
         ]);
-        store.createItem({
+        const newPenId = store.createItem({
           type: 'pen',
           x: Math.round(minX),
           y: Math.round(minY),
@@ -958,6 +989,82 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
         });
         store.stopUndoCapturing();
         clashAudio.playInkFinish();
+
+        if (autoInkToTextRef.current) {
+          pendingInkIdsRef.current.add(newPenId);
+          if (autoInkTimerRef.current !== null) {
+            window.clearTimeout(autoInkTimerRef.current);
+          }
+          autoInkTimerRef.current = window.setTimeout(() => {
+            autoInkTimerRef.current = null;
+            void (async () => {
+              const batchIds = new Set(pendingInkIdsRef.current);
+              pendingInkIdsRef.current.clear();
+              if (batchIds.size === 0 || !autoInkToTextRef.current) return;
+
+              const currentItems = itemsRef.current;
+              const matchedClusters = clusterPenStrokes(currentItems).filter((cl) =>
+                cl.strokeIds.some((sid) => batchIds.has(sid))
+              );
+              if (matchedClusters.length === 0) return;
+
+              const targetStrokes = matchedClusters.flatMap((cl) => cl.strokes);
+              const recognized = await recognizePenClusters(
+                targetStrokes,
+                allowTranslateNetworkRef.current
+              );
+              // Abort cleanly if user kept drawing before OCR returned
+              if (dragModeRef.current.kind === 'pen' || pendingInkIdsRef.current.size > 0) {
+                for (const id of batchIds) pendingInkIdsRef.current.add(id);
+                return;
+              }
+
+              const legible = recognized.filter(
+                (n) => n.source !== 'shape-fallback' && n.text.trim().length > 0
+              );
+              if (legible.length === 0) return;
+
+              const currentIds = new Set(itemsRef.current.map((it) => it.id));
+              const labels: string[] = [];
+              store.stopUndoCapturing();
+              for (const note of legible) {
+                if (!note.strokeIds.every((id) => currentIds.has(id))) continue;
+                const cluster = matchedClusters.find((c) => c.id === note.clusterId);
+                if (!cluster) continue;
+                const placement = computeLegibleTextPlacement(
+                  note,
+                  cluster.strokes,
+                  penColorRef.current
+                );
+                store.createItem({
+                  type: 'text',
+                  x: placement.x,
+                  y: placement.y,
+                  width: placement.width,
+                  height: placement.height,
+                  fontSize: placement.fontSize,
+                  fill: 'transparent',
+                  stroke: placement.stroke,
+                  text: note.text,
+                });
+                store.deleteItems(note.strokeIds);
+                labels.push(note.text);
+              }
+              store.stopUndoCapturing();
+
+              if (labels.length > 0) {
+                clashAudio.playElixirMagic();
+                setMergeNotice(`Ink → "${labels.join(', ')}"`);
+                if (mergeTimerRef.current !== null) {
+                  window.clearTimeout(mergeTimerRef.current);
+                }
+                mergeTimerRef.current = window.setTimeout(() => {
+                  setMergeNotice(null);
+                }, 3800);
+              }
+            })();
+          }, 1050);
+        }
       }
     } else if (drag.kind === 'eraser') {
       if (drag.erasedIds.size > 0) {
@@ -1076,6 +1183,23 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
               </button>
             ))}
           </div>
+          <div className="pen-palette-divider" />
+          <button
+            type="button"
+            className={`pen-auto-btn ${autoInkToText ? 'pen-auto-active' : ''}`}
+            onClick={() => {
+              clashAudio.playClick();
+              setAutoInkToText((v) => !v);
+            }}
+            title={
+              autoInkToText
+                ? 'Auto Ink → Letters: ON (converts handwriting to typed text 1s after writing)'
+                : 'Auto Ink → Letters: OFF (keep raw freehand sketches)'
+            }
+            aria-pressed={autoInkToText}
+          >
+            Aa
+          </button>
         </div>
       )}
 

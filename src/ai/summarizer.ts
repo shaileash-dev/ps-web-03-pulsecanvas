@@ -167,7 +167,7 @@ export function buildLocalBoardSummary(
       if (!cleaned || /^Item #\d+/.test(cleaned)) continue;
       const isBullet = /^[•\-*]/.test(line.trim());
       const isPriority = /priority|urgent|todo|fix|sync|auth|offline|api/i.test(cleaned);
-      if ((isBullet || isPriority || item.type === 'sticky') && !seenActions.has(cleaned)) {
+      if ((isBullet || isPriority || item.type === 'sticky' || item.type === 'text') && !seenActions.has(cleaned)) {
         seenActions.add(cleaned);
         actionItems.push(cleaned);
       }

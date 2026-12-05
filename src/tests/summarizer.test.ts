@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { createItemInDoc, readAllItems } from '../crdt/docSchema';
 import { buildLocalBoardSummary } from '../ai/summarizer';
-import { cleanRecognizedOcrText, clusterPenStrokes, recognizePenClusters } from '../ai/handwriting';
+import {
+  cleanRecognizedOcrText,
+  clusterPenStrokes,
+  computeLegibleTextPlacement,
+  recognizePenClusters,
+} from '../ai/handwriting';
 
 describe('AI Creative Space Summarizer', () => {
   it('groups items by layout box, traces connector flows, and extracts action items', () => {
@@ -178,5 +183,33 @@ describe('AI Creative Space Summarizer', () => {
     expect(summary.markdown).toContain('## Handwritten Pen Notes');
     expect(cleanRecognizedOcrText('|~_', 10)).toBe('');
     expect(cleanRecognizedOcrText('FIX API\n', 82)).toBe('FIX API');
+
+    // Converting legible handwriting cluster into a crisp canvas 'text' item keeps it in AI Summary
+    const placement = computeLegibleTextPlacement(withTranscribed[0], clusters[0].strokes, '#FFE36E');
+    expect(placement.fontSize).toBeGreaterThanOrEqual(20);
+    expect(placement.width).toBeGreaterThanOrEqual(120);
+
+    const textId = createItemInDoc(
+      doc,
+      {
+        type: 'text',
+        x: placement.x,
+        y: placement.y,
+        width: placement.width,
+        height: placement.height,
+        fontSize: placement.fontSize,
+        fill: 'transparent',
+        stroke: placement.stroke,
+        text: withTranscribed[0].text,
+        createdBy: 'Alice',
+      },
+      origin
+    );
+    const itemsAfterConvert = readAllItems(doc).filter((i) => !clusters[0].strokeIds.includes(i.id));
+    const afterSummary = buildLocalBoardSummary(itemsAfterConvert, [offlineRecognized[1]]);
+    expect(afterSummary.sections.find((s) => s.frameId === frameId)?.items.some((i) => i.id === textId && i.text === 'FIX API SYNC')).toBe(
+      true
+    );
+    expect(afterSummary.actionItems).toContain('FIX API SYNC');
   });
 });

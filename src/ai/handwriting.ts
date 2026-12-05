@@ -408,3 +408,34 @@ export async function recognizePenClusters(
 
   return clusters.map((c) => resolved.get(c.id)!).filter(Boolean);
 }
+
+/**
+ * Computes clean legible canvas `'text'` item bounds, font size, and ink color
+ * matching a recognized handwritten pen cluster.
+ */
+export function computeLegibleTextPlacement(
+  note: RecognizedPenNote,
+  clusterStrokes: CanvasItemSnapshot[],
+  fallbackColor = '#38BDF8'
+): {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  fontSize: number;
+  stroke: string;
+} {
+  const fontSize = Math.max(20, Math.min(48, Math.round(note.height * 0.68)));
+  const lastStroke = clusterStrokes[clusterStrokes.length - 1];
+  const stroke = (lastStroke && lastStroke.stroke) || fallbackColor;
+  const estCharW = fontSize * 0.62;
+  const minTextW = Math.round(note.text.length * estCharW + 24);
+  return {
+    x: Math.round(note.x),
+    y: Math.round(note.y),
+    width: Math.max(120, Math.round(note.width + 28), minTextW),
+    height: Math.max(44, Math.round(note.height + 16), Math.round(fontSize * 1.45)),
+    fontSize,
+    stroke,
+  };
+}

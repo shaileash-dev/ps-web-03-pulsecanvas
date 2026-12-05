@@ -602,6 +602,27 @@ body,
   display: block;
 }
 
+.pen-auto-btn {
+  width: 28px;
+  height: 24px;
+  border-radius: 7px;
+  border: 1px solid rgba(223, 163, 54, 0.35);
+  background: rgba(30, 18, 8, 0.7);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pen-auto-active {
+  background: linear-gradient(180deg, #ffe66d 0%, #dc8909 100%);
+  border-color: #fff6b8;
+  color: #2d1603;
+}
+
 /* Right Inspector */
 .inspector {
   position: absolute;
