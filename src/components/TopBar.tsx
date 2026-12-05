@@ -9,13 +9,13 @@ import {
   Languages,
   LayoutGrid,
   Redo2,
-  Sparkles,
   Table2,
   Undo2,
   Users,
   Wifi,
   WifiOff,
 } from 'lucide-react';
+import { ClashElixirSvg, ClashShieldSvg } from './ClashEmblems';
 import { WorkspaceMode } from '../canvas/types';
 import { PeerAwarenessState } from '../crdt/studioStore';
 import { SyncStatusSnapshot } from '../crdt/syncProvider';
@@ -88,12 +88,10 @@ export const TopBar: React.FC<TopBarProps> = ({
     <header className="topbar">
       <div className="topbar-left">
         <div className="brand">
-          <div className="brand-icon">
-            <Sparkles size={16} />
-          </div>
+          <ClashShieldSvg size={32} className="brand-shield-svg" />
           <div>
             <div className="brand-title">PulseCanvas</div>
-            <div className="brand-subtitle">PS-WEB-03 • CRDT Studio</div>
+            <div className="brand-subtitle">Clan War • CRDT Studio</div>
           </div>
         </div>
 
@@ -102,9 +100,9 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           className="pill-btn"
           onClick={handleCopyInvite}
-          title="Copy room invite link to open in another tab or device"
+          title="Copy clan room invite link to open in another tab or device"
         >
-          <span className="room-label">Room:</span>
+          <span className="room-label">Clan:</span>
           <span className="room-name">{roomName}</span>
           {copied ? <Check size={14} className="text-emerald" /> : <Copy size={14} />}
         </button>
@@ -163,7 +161,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           onClick={onOpenSummary}
           title="AI Summarize everything on this creative space"
         >
-          <Sparkles size={14} />
+          <ClashElixirSvg size={15} />
           <span>AI Summary</span>
         </button>
 
@@ -223,7 +221,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             }
           >
             <Users size={14} className="peers-icon" />
-            <span>{isConnected ? `${peers.length + 1} online` : '1 local'}</span>
+            <span>{isConnected ? `${peers.length + 1} ${peers.length === 0 ? 'chief' : 'chiefs'}` : '1 local'}</span>
             {isConnected && peers.length > 0 && (
               <div className="peer-avatars">
                 {peers.slice(0, 6).map((peer) => {

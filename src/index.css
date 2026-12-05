@@ -1,6 +1,6 @@
 :root {
   color-scheme: dark;
-  font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: 'Nunito', Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
 * {
@@ -15,8 +15,8 @@ body,
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background-color: #090d16;
-  color: #f1f5f9;
+  background-color: #0e1d13;
+  color: #fef3c7;
   user-select: none;
 }
 
@@ -2438,4 +2438,601 @@ body,
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* ==========================================================================
+   CLASH OF CLANS TEMPLATE — SPLIT SHIELD, CREAM PARCHMENT & GLOSSY VILLAGE UI
+   ========================================================================== */
+
+.lobby-bg-art {
+  position: fixed;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.lobby-bg-scrim {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(
+    circle at 50% 42%,
+    rgba(24, 20, 8, 0.28) 0%,
+    rgba(14, 18, 8, 0.56) 65%,
+    rgba(10, 12, 6, 0.78) 100%
+  );
+  z-index: 1;
+  pointer-events: none;
+}
+
+.lobby-bg-canvas {
+  z-index: 1;
+}
+
+/* Iconic Stacked Metallic Gold Title + Two-Arrow Shield Lockup */
+.clash-logo-lockup {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 6px 12px;
+}
+
+.clash-logo-words {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 0.92;
+  font-family: 'Lilita One', 'Nunito', sans-serif;
+}
+
+.clash-logo-top {
+  font-size: clamp(44px, 6.4vw, 66px);
+  letter-spacing: 0.03em;
+  color: #ffe36e;
+  -webkit-text-stroke: 2.5px #3d1e04;
+  text-shadow:
+    0 4px 0 #592e06,
+    0 8px 18px rgba(0, 0, 0, 0.72);
+}
+
+.clash-logo-mid {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.clash-logo-of {
+  font-size: clamp(20px, 2.8vw, 28px);
+  color: #fff3c4;
+  -webkit-text-stroke: 1.5px #3d1e04;
+  text-shadow: 0 2px 0 #4d2604;
+  font-style: italic;
+}
+
+.clash-logo-bottom {
+  font-size: clamp(36px, 5.4vw, 56px);
+  letter-spacing: 0.025em;
+  color: #ffd038;
+  -webkit-text-stroke: 2.2px #3d1e04;
+  text-shadow:
+    0 4px 0 #592e06,
+    0 8px 18px rgba(0, 0, 0, 0.72);
+}
+
+.clash-hero-shield {
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.65));
+  animation: pulseRing 2.6s ease-in-out infinite;
+  border-radius: 18px;
+}
+
+.clash-hero-shield-sm,
+.brand-shield-svg {
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.5));
+  flex-shrink: 0;
+}
+
+/* HUD Command Bars (Timber & Gold Brass Bezel) */
+.topbar,
+.toolbar,
+.pen-palette,
+.perf-bar,
+.overlap-toggle-btn,
+.overlap-toast {
+  background: linear-gradient(180deg, rgba(72, 46, 22, 0.96) 0%, rgba(38, 22, 9, 0.98) 100%);
+  border: 2px solid #dfa336;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 173, 0.35),
+    0 4px 0 #1a0d04,
+    0 12px 28px rgba(0, 0, 0, 0.6);
+  color: #fef3c7;
+}
+
+.topbar {
+  border-top: none;
+  border-left: none;
+  border-right: none;
+  border-bottom: 2.5px solid #dfa336;
+  box-shadow:
+    inset 0 -1px 0 rgba(255, 226, 135, 0.25),
+    0 4px 18px rgba(0, 0, 0, 0.55);
+}
+
+/* Authentic Clash Warm Cream Parchment Panels inside Chunky Wood Frames */
+.lobby-card,
+.inspector,
+.judge-drawer,
+.shortcuts-popover,
+.peers-popover,
+.summary-modal,
+.kanban-column,
+.table-wrapper,
+.mindmap-card {
+  background: linear-gradient(180deg, #faf1dd 0%, #ead8b4 100%);
+  border: 3px solid #5c3616;
+  box-shadow:
+    0 0 0 1.5px #dfa336,
+    inset 0 2px 0 #fffbf2,
+    0 6px 0 #261204,
+    0 16px 38px rgba(0, 0, 0, 0.65);
+  color: #2c1808;
+}
+
+.brand-title,
+.lobby-brand-name,
+.summary-title,
+.morph-view-title,
+.inspector-title,
+.judge-drawer-title,
+.kanban-col-title,
+.shortcuts-title,
+.peers-popover-title {
+  font-family: 'Lilita One', 'Nunito', sans-serif;
+  letter-spacing: 0.02em;
+}
+
+.brand-title,
+.lobby-brand-name,
+.morph-view-title {
+  color: #ffe36e;
+  text-shadow: 0 2px 0 #3a1d04, 0 4px 10px rgba(0, 0, 0, 0.65);
+}
+
+.brand-subtitle,
+.lobby-brand-sub,
+.morph-view-subtitle {
+  color: #f3e2b8;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+}
+
+/* Carved Wood Ribbon Headers inside Parchment Panels */
+.inspector-header,
+.judge-drawer-header,
+.summary-header,
+.kanban-col-header {
+  background: linear-gradient(180deg, #6e411b 0%, #46260b 100%);
+  border-bottom: 2px solid #dfa336;
+  color: #ffe36e;
+  border-radius: 9px 9px 0 0;
+}
+
+.inspector-header {
+  margin: -12px -12px 6px;
+  padding: 9px 12px;
+}
+
+.judge-drawer-header {
+  margin: -12px -12px 6px;
+  padding: 9px 12px;
+}
+
+.summary-header {
+  padding: 13px 18px;
+}
+
+.inspector-title,
+.judge-drawer-title,
+.summary-title,
+.kanban-col-title,
+.shortcuts-title,
+.peers-popover-title {
+  color: #ffe36e;
+  text-shadow: 0 1.5px 0 #241103;
+}
+
+.shortcuts-title,
+.peers-popover-title {
+  background: linear-gradient(180deg, #6e411b 0%, #46260b 100%);
+  margin: -10px -10px 8px;
+  padding: 7px 11px;
+  border-bottom: 2px solid #dfa336;
+  border-radius: 8px 8px 0 0;
+}
+
+.shortcuts-title {
+  margin: -12px -14px 10px;
+  padding: 8px 14px;
+}
+
+/* Dark Espresso Readable Ink on Cream Parchment */
+.inspector-label,
+.lobby-field label,
+.lobby-list-title,
+.kanban-card-title,
+.summary-section-name,
+.summary-block-title,
+.summary-headline,
+.summary-overview,
+.summary-list,
+.shortcuts-grid,
+.peers-popover-item,
+.mindmap-card-title,
+.table-wrapper th,
+.table-wrapper td {
+  color: #2c1808;
+}
+
+.inspector-meta,
+.judge-hint,
+.lobby-opt-hint,
+.lobby-list-sub,
+.lobby-room-meta,
+.summary-subtitle {
+  color: #6b4623;
+}
+
+.summary-subtitle {
+  color: #f3deb3;
+}
+
+.summary-headline {
+  font-family: 'Lilita One', 'Nunito', sans-serif;
+  color: #4d2807;
+  font-size: 18px;
+}
+
+.summary-icon {
+  background: linear-gradient(180deg, #c658ff 0%, #731ad1 100%);
+  border: 2px solid #f0c4ff;
+  box-shadow: 0 2px 0 #39076e;
+}
+
+.intro-badge {
+  background: linear-gradient(180deg, rgba(66, 40, 18, 0.95), rgba(38, 22, 9, 0.96));
+  border: 2px solid #dfa336;
+  color: #ffe36e;
+  box-shadow: 0 3px 0 #180c04;
+}
+
+.intro-tagline {
+  color: #fff9e6;
+  font-weight: 800;
+  font-size: 16px;
+  text-shadow:
+    0 2px 0 rgba(28, 14, 4, 0.95),
+    0 4px 14px rgba(0, 0, 0, 0.85);
+}
+
+.intro-pills span {
+  background: linear-gradient(180deg, #5d3717 0%, #3b210b 100%);
+  border: 1.5px solid #dfa336;
+  color: #ffe89e;
+  box-shadow: 0 3px 0 #1c0e04;
+}
+
+/* Supercell Glossy Village Emerald Buttons */
+.intro-enter-btn,
+.lobby-submit-btn,
+.sync-online {
+  background: linear-gradient(180deg, #94f23b 0%, #58b814 52%, #439b0c 100%);
+  border: 2px solid #ccff8f;
+  color: #ffffff;
+  font-weight: 800;
+  text-shadow:
+    0 1.5px 0 #1f5305,
+    0 0 4px rgba(20, 56, 2, 0.75);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.52),
+    0 4px 0 #215704,
+    0 8px 18px rgba(0, 0, 0, 0.45);
+  transition: transform 0.08s ease, filter 0.14s ease;
+}
+
+.intro-enter-btn:hover,
+.lobby-submit-btn:hover,
+.sync-online:hover {
+  filter: brightness(1.06);
+}
+
+.intro-enter-btn:active,
+.lobby-submit-btn:active,
+.sync-online:active,
+.ai-summary-btn:active,
+.export-quick-btn:active,
+.mode-btn:active,
+.pill-btn:active,
+.tool-btn:active {
+  transform: translateY(2px);
+}
+
+/* Supercell Royal Gold Buttons */
+.tool-btn-active,
+.mode-btn-active,
+.lobby-tab-active,
+.zoom-fit-btn,
+.export-pill-pdf,
+.export-quick-btn {
+  background: linear-gradient(180deg, #ffe66d 0%, #f0a818 55%, #d68506 100%);
+  border: 1.5px solid #fff6b8;
+  color: #2d1603;
+  font-weight: 800;
+  text-shadow: 0 1px 0 rgba(255, 248, 210, 0.65);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.55),
+    0 3px 0 #824900;
+}
+
+.tool-btn-active:hover,
+.mode-btn-active:hover,
+.export-quick-btn:hover,
+.zoom-fit-btn:hover {
+  filter: brightness(1.06);
+  color: #2d1603;
+}
+
+/* Dark Elixir Purple Gloss Buttons */
+.ai-summary-btn,
+.inspector-ocr-btn {
+  background: linear-gradient(180deg, #cc6bff 0%, #8e24e8 52%, #6c12bf 100%);
+  border: 1.5px solid #f0bfff;
+  color: #ffffff;
+  font-weight: 800;
+  text-shadow: 0 1.5px 0 #38066b;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.42),
+    0 3px 0 #3c0770,
+    0 6px 14px rgba(108, 18, 191, 0.4);
+}
+
+.ai-summary-btn:hover,
+.inspector-ocr-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+/* Dark HUD Timber Pills */
+.pill-btn:not(.export-quick-btn),
+.undo-group,
+.mode-switcher,
+.lang-chip,
+.user-chip,
+.peers-cluster,
+.lobby-replay-btn,
+.zoom-mini-btn,
+.zoom-pct-btn {
+  background: rgba(34, 19, 8, 0.9);
+  border: 1.5px solid rgba(223, 163, 54, 0.62);
+  color: #fef3c7;
+  box-shadow: inset 0 1px 0 rgba(255, 224, 140, 0.16);
+}
+
+.pill-btn:not(.export-quick-btn):hover,
+.peers-cluster:hover,
+.lobby-replay-btn:hover,
+.zoom-mini-btn:hover,
+.zoom-pct-btn:hover {
+  background: rgba(74, 47, 24, 0.94);
+  border-color: #ffe36e;
+  color: #fffbeb;
+}
+
+/* Parchment-Interior Controls (Lobby tabs, Inspector pills, Summary exports) */
+.lobby-tabs {
+  background: #d7c39c;
+  border: 1.5px solid #9e7540;
+}
+
+.lobby-tab:not(.lobby-tab-active) {
+  color: #4f2f12;
+}
+
+.size-pill,
+.layer-btn,
+.judge-btn:not(.judge-btn-danger),
+.summary-action-btn,
+.export-pill:not(.export-pill-pdf),
+.lobby-refresh-btn {
+  background: #f8eed9;
+  border: 1.5px solid #a87b42;
+  color: #2f1a08;
+  font-weight: 700;
+  box-shadow: 0 2px 0 #936832;
+}
+
+.size-pill:hover,
+.layer-btn:hover,
+.judge-btn:not(.judge-btn-danger):hover,
+.summary-action-btn:hover,
+.export-pill:not(.export-pill-pdf):hover,
+.lobby-refresh-btn:hover {
+  background: #fff8ea;
+  border-color: #6e4419;
+  color: #261304;
+}
+
+.size-pill-active {
+  background: linear-gradient(180deg, #ffe66d 0%, #f0a818 100%);
+  border-color: #9a5b05;
+  color: #2c1603;
+}
+
+.inspector-close,
+.summary-close-btn,
+.perf-toggle {
+  color: #ffe36e;
+}
+
+.tool-btn:not(.tool-btn-active),
+.mode-btn:not(.mode-btn-active),
+.icon-btn {
+  color: #f6e4c1;
+}
+
+.tool-btn:not(.tool-btn-active):hover,
+.mode-btn:not(.mode-btn-active):hover,
+.icon-btn:hover:not(:disabled) {
+  background: rgba(223, 163, 54, 0.25);
+  color: #fff1aa;
+}
+
+.room-name,
+.badge-count {
+  color: #ffe36e;
+}
+
+.badge-count {
+  background: rgba(223, 163, 54, 0.25);
+  border: 1px solid rgba(255, 227, 110, 0.45);
+}
+
+.summary-type-pill {
+  background: #593518;
+  border: 1px solid #d49b35;
+  color: #ffe36e;
+}
+
+.overlap-toggle-on {
+  border-color: #94f23b;
+  color: #d9f99d;
+}
+
+.sync-offline {
+  background: linear-gradient(180deg, #fbbf24 0%, #d97706 100%);
+  border: 1.5px solid #fef08a;
+  color: #ffffff;
+  text-shadow: 0 1px 0 #78350f;
+  box-shadow: 0 3px 0 #662a06;
+}
+
+.inspector-delete-btn,
+.judge-btn-danger {
+  background: linear-gradient(180deg, #f87171 0%, #dc2626 100%);
+  border: 1.5px solid #fecaca;
+  color: #ffffff;
+  box-shadow: 0 3px 0 #7f1d1d;
+}
+
+.inspector-delete-btn:hover,
+.judge-btn-danger:hover {
+  filter: brightness(1.08);
+  color: #ffffff;
+}
+
+.inspector-select,
+.inspector-input,
+.lobby-input,
+.table-search,
+.table-select {
+  background: #fffaf0;
+  border: 1.5px solid #9e7442;
+  color: #291606;
+  box-shadow: inset 0 2px 4px rgba(92, 54, 22, 0.12);
+}
+
+.inspector-select:focus,
+.inspector-input:focus,
+.lobby-input:focus {
+  border-color: #d97706;
+}
+
+.morph-view-shell {
+  background: radial-gradient(circle at 50% 35%, #235020 0%, #163615 72%, #0e240d 100%);
+}
+
+.lobby-root {
+  align-items: flex-start;
+  padding: 20px 24px;
+  background: #14220d;
+}
+
+.intro-stage,
+.lobby-container {
+  margin: auto;
+}
+
+.lobby-container {
+  gap: 14px;
+}
+
+.lobby-card {
+  padding: 16px 18px;
+  gap: 11px;
+}
+
+.lobby-room-row,
+.summary-hero,
+.summary-section-card,
+.summary-block,
+.kanban-card {
+  background: #fff9ec;
+  border: 1.5px solid #c29a5e;
+  color: #2c1808;
+  box-shadow: 0 2px 0 rgba(92, 54, 22, 0.2);
+}
+
+.lobby-room-name {
+  color: #2c1808;
+}
+
+.lobby-room-row:hover,
+.lobby-room-row-selected,
+.kanban-card:hover {
+  border-color: #d97706;
+  background: #fff3d1;
+}
+
+.lobby-empty,
+.lobby-offline-note {
+  background: #efe2c6;
+  border: 1.5px dashed #a87b42;
+  color: #593518;
+}
+
+.shortcuts-grid kbd {
+  background: #4d2c12;
+  border: 1.5px solid #dfa336;
+  color: #ffe36e;
+  box-shadow: 0 2px 0 #261204;
+}
+
+.lobby-dice-btn {
+  color: #9a5204;
+  font-weight: 800;
+}
+
+.summary-export-bar {
+  background: #e5d2ad;
+  border-bottom: 1.5px solid #b88e52;
+  color: #4f2f12;
+}
+
+.summary-stat {
+  background: #593518;
+  border: 1px solid #d49b35;
+  color: #ffe36e;
+}
+
+.summary-loading {
+  color: #4d2c12;
+  font-weight: 700;
+}
+
+.fps-good {
+  color: #86efac;
+}
+
+.divider-v,
+.divider-v-sm,
+.pen-palette-divider {
+  background: rgba(223, 163, 54, 0.42);
 }

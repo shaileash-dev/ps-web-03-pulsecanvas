@@ -8,9 +8,9 @@ import {
   Image as ImageIcon,
   Printer,
   RefreshCw,
-  Sparkles,
   X,
 } from 'lucide-react';
+import { ClashElixirSvg } from './ClashEmblems';
 import { BoardSummary } from '../ai/summarizer';
 import { CanvasItemSnapshot } from '../crdt/docSchema';
 import {
@@ -60,7 +60,7 @@ export const SummaryModal: React.FC<SummaryModalProps> = ({
         <div className="summary-header">
           <div className="summary-title-group">
             <div className="summary-icon">
-              <Sparkles size={16} />
+              <ClashElixirSvg size={20} />
             </div>
             <div>
               <div className="summary-title">AI Creative Space Summary</div>

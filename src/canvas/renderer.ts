@@ -116,11 +116,30 @@ function drawGrid(
   const startX = ((panX % screenStep) + screenStep) % screenStep;
   const startY = ((panY % screenStep) + screenStep) % screenStep;
 
-  ctx.fillStyle = zoom > 0.5 ? 'rgba(148, 163, 184, 0.2)' : 'rgba(148, 163, 184, 0.12)';
+  ctx.fillStyle = zoom > 0.5 ? 'rgba(234, 179, 8, 0.22)' : 'rgba(234, 179, 8, 0.13)';
   for (let x = startX; x < width; x += screenStep) {
     for (let y = startY; y < height; y += screenStep) {
       ctx.fillRect(Math.round(x), Math.round(y), 1.5, 1.5);
     }
+  }
+
+  // Subtle Clan War blueprint major grid ticks
+  const majorStep = screenStep * 4;
+  if (majorStep >= 48) {
+    const mStartX = ((panX % majorStep) + majorStep) % majorStep;
+    const mStartY = ((panY % majorStep) + majorStep) % majorStep;
+    ctx.strokeStyle = 'rgba(212, 155, 53, 0.08)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = mStartX; x < width; x += majorStep) {
+      ctx.moveTo(Math.round(x) + 0.5, 0);
+      ctx.lineTo(Math.round(x) + 0.5, height);
+    }
+    for (let y = mStartY; y < height; y += majorStep) {
+      ctx.moveTo(0, Math.round(y) + 0.5);
+      ctx.lineTo(width, Math.round(y) + 0.5);
+    }
+    ctx.stroke();
   }
 }
 
@@ -169,8 +188,19 @@ export function renderCanvas(params: RenderParams): void {
     allowTranslateNetwork,
   } = params;
 
-  // Clear background
-  ctx.fillStyle = '#090D16';
+  // Clear background with sunlit Clash Village Grass Meadow terrain
+  const terrainGrad = ctx.createRadialGradient(
+    width * 0.5,
+    height * 0.45,
+    Math.min(width, height) * 0.08,
+    width * 0.5,
+    height * 0.5,
+    Math.max(width, height) * 0.8
+  );
+  terrainGrad.addColorStop(0, '#275923');
+  terrainGrad.addColorStop(0.65, '#1b4019');
+  terrainGrad.addColorStop(1, '#112a10');
+  ctx.fillStyle = terrainGrad;
   ctx.fillRect(0, 0, width, height);
 
   drawGrid(ctx, width, height, viewport);
@@ -239,12 +269,14 @@ export function renderCanvas(params: RenderParams): void {
     }
 
     if (item.type === 'frame') {
+      const isDefaultFrameFill = !item.fill || item.fill === 'rgba(30, 41, 59, 0.45)';
+      const isDefaultFrameStroke = !item.stroke || item.stroke === '#64748B';
       drawRoundedRectPath(ctx, item.x, item.y, item.width, item.height, 14);
-      ctx.fillStyle = item.fill || 'rgba(30, 41, 59, 0.45)';
+      ctx.fillStyle = isDefaultFrameFill ? 'rgba(34, 22, 10, 0.56)' : item.fill;
       ctx.fill();
-      ctx.lineWidth = isSelected ? 2.5 : 1.5;
+      ctx.lineWidth = isSelected ? 2.5 : 2;
       ctx.setLineDash([8, 6]);
-      ctx.strokeStyle = isSelected ? '#38BDF8' : item.stroke || '#64748B';
+      ctx.strokeStyle = isSelected ? '#FACC15' : isDefaultFrameStroke ? '#EAB308' : item.stroke;
       ctx.stroke();
       ctx.setLineDash([]);
 
@@ -255,9 +287,9 @@ export function renderCanvas(params: RenderParams): void {
           preferredLang,
           allowTranslateNetwork
         );
-        const titleFont = '600 13px Inter, -apple-system, BlinkMacSystemFont, sans-serif';
+        const titleFont = '700 13px Nunito, Inter, -apple-system, BlinkMacSystemFont, sans-serif';
         ctx.font = titleFont;
-        ctx.fillStyle = '#CBD5E1';
+        ctx.fillStyle = '#FEF08A';
         ctx.textBaseline = 'top';
         ctx.textAlign = 'left';
         ctx.fillText(titleView.text, item.x + 12, item.y + 10, Math.max(40, item.width - 24));
