@@ -67,13 +67,17 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
   const [loadingRooms, setLoadingRooms] = useState<boolean>(false);
   const [serverReachable, setServerReachable] = useState<boolean>(true);
 
-  // Auto-advance intro splash smoothly after 2.6s (can also click Enter Lobby immediately)
+  // Wait on the intro page until the user presses Enter or clicks "Enter Lobby"
   useEffect(() => {
     if (!showIntro) return;
-    const timer = window.setTimeout(() => {
-      setShowIntro(false);
-    }, 2600);
-    return () => window.clearTimeout(timer);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        setShowIntro(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, [showIntro]);
 
   const fetchRooms = async () => {
@@ -333,7 +337,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
       <canvas ref={bgCanvasRef} className="lobby-bg-canvas" />
 
       {showIntro ? (
-        <div className="intro-stage" onClick={() => setShowIntro(false)}>
+        <div className="intro-stage">
           <div className="intro-badge">ZERO-LAG COLLABORATIVE STUDIO</div>
           <div className="intro-logo-ring">
             <Sparkles size={34} />
