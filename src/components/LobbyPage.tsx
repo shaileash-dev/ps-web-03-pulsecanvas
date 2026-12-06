@@ -334,7 +334,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
 
       {showIntro ? (
         <div className="intro-stage" onClick={() => setShowIntro(false)}>
-          <div className="intro-badge">PS-WEB-03 • ZERO-LAG CREATIVE STUDIO</div>
+          <div className="intro-badge">ZERO-LAG COLLABORATIVE STUDIO</div>
           <div className="intro-logo-ring">
             <Sparkles size={34} />
           </div>

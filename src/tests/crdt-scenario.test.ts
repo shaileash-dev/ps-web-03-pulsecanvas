@@ -18,7 +18,7 @@ function syncDocs(a: Y.Doc, b: Y.Doc): void {
   Y.applyUpdate(b, stateA, 'sync');
 }
 
-describe('PS-WEB-03 CRDT Offline Merge & Personal Undo', () => {
+describe('PulseCanvas CRDT Offline Merge & Personal Undo', () => {
   it('merges concurrent offline edits to the exact same sticky note and layout box cleanly', () => {
     const docA = new Y.Doc();
     const docB = new Y.Doc();

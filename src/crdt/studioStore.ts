@@ -352,8 +352,7 @@ export class StudioStore {
   }
 
   /**
-   * Seeds the mobile app planning starter template if the board is empty
-   * (or on explicit request) matching the PS-WEB-03 judging scenario.
+   * Seeds the mobile app planning starter template when a new board is empty.
    */
   seedStarterTemplate(): void {
     this.doc.transact(() => {

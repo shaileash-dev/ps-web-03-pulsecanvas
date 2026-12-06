@@ -93,7 +93,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           </div>
           <div>
             <div className="brand-title">PulseCanvas</div>
-            <div className="brand-subtitle">PS-WEB-03 • CRDT Studio</div>
+            <div className="brand-subtitle">Zero-Lag CRDT Studio</div>
           </div>
         </div>
 

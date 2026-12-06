@@ -175,7 +175,7 @@ export function buildExportJsonPayload(
 ): string {
   return JSON.stringify(
     {
-      app: 'PulseCanvas (PS-WEB-03)',
+      app: 'PulseCanvas',
       room: roomName,
       exportedAt: new Date(summary.generatedAt).toISOString(),
       summary: {
@@ -369,7 +369,7 @@ export function buildPrintableReportHtml(
 <body>
   <div class="header">
     <div>
-      <div class="brand">PulseCanvas • PS-WEB-03 Report</div>
+      <div class="brand">PulseCanvas • Creative Space Report</div>
       <h1>Creative Space Summary</h1>
     </div>
     <div class="meta">
