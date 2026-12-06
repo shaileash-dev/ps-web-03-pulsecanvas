@@ -118,30 +118,11 @@ function drawGrid(
   const startX = ((panX % screenStep) + screenStep) % screenStep;
   const startY = ((panY % screenStep) + screenStep) % screenStep;
 
-  ctx.fillStyle = zoom > 0.5 ? 'rgba(234, 179, 8, 0.22)' : 'rgba(234, 179, 8, 0.13)';
+  ctx.fillStyle = zoom > 0.5 ? 'rgba(148, 163, 184, 0.2)' : 'rgba(148, 163, 184, 0.12)';
   for (let x = startX; x < width; x += screenStep) {
     for (let y = startY; y < height; y += screenStep) {
       ctx.fillRect(Math.round(x), Math.round(y), 1.5, 1.5);
     }
-  }
-
-  // Subtle Clan War blueprint major grid ticks
-  const majorStep = screenStep * 4;
-  if (majorStep >= 48) {
-    const mStartX = ((panX % majorStep) + majorStep) % majorStep;
-    const mStartY = ((panY % majorStep) + majorStep) % majorStep;
-    ctx.strokeStyle = 'rgba(212, 155, 53, 0.08)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = mStartX; x < width; x += majorStep) {
-      ctx.moveTo(Math.round(x) + 0.5, 0);
-      ctx.lineTo(Math.round(x) + 0.5, height);
-    }
-    for (let y = mStartY; y < height; y += majorStep) {
-      ctx.moveTo(0, Math.round(y) + 0.5);
-      ctx.lineTo(width, Math.round(y) + 0.5);
-    }
-    ctx.stroke();
   }
 }
 
@@ -190,19 +171,8 @@ export function renderCanvas(params: RenderParams): void {
     allowTranslateNetwork,
   } = params;
 
-  // Clear background with sunlit Clash Village Grass Meadow terrain
-  const terrainGrad = ctx.createRadialGradient(
-    width * 0.5,
-    height * 0.45,
-    Math.min(width, height) * 0.08,
-    width * 0.5,
-    height * 0.5,
-    Math.max(width, height) * 0.8
-  );
-  terrainGrad.addColorStop(0, '#275923');
-  terrainGrad.addColorStop(0.65, '#1b4019');
-  terrainGrad.addColorStop(1, '#112a10');
-  ctx.fillStyle = terrainGrad;
+  // Clear background
+  ctx.fillStyle = '#090D16';
   ctx.fillRect(0, 0, width, height);
 
   drawGrid(ctx, width, height, viewport);

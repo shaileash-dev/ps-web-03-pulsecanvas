@@ -9,15 +9,13 @@ import {
   Languages,
   LayoutGrid,
   Redo2,
+  Sparkles,
   Table2,
   Undo2,
   Users,
   Wifi,
   WifiOff,
 } from 'lucide-react';
-import { clashAudio } from '../audio/clashAudio';
-import { AudioControls } from './AudioControls';
-import { ClashElixirSvg, ClashShieldSvg } from './ClashEmblems';
 import { WorkspaceMode } from '../canvas/types';
 import { PeerAwarenessState } from '../crdt/studioStore';
 import { SyncStatusSnapshot } from '../crdt/syncProvider';
@@ -76,7 +74,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   const [showMembers, setShowMembers] = useState(false);
 
   const handleCopyInvite = () => {
-    clashAudio.playClick();
     const url = new URL(window.location.href);
     url.searchParams.set('room', roomName);
     navigator.clipboard?.writeText(url.toString());
@@ -91,10 +88,12 @@ export const TopBar: React.FC<TopBarProps> = ({
     <header className="topbar">
       <div className="topbar-left">
         <div className="brand">
-          <ClashShieldSvg size={32} className="brand-shield-svg" />
+          <div className="brand-icon">
+            <Sparkles size={16} />
+          </div>
           <div>
             <div className="brand-title">PulseCanvas</div>
-            <div className="brand-subtitle">Clan War • CRDT Studio</div>
+            <div className="brand-subtitle">PS-WEB-03 • CRDT Studio</div>
           </div>
         </div>
 
@@ -104,10 +103,10 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           className="pill-btn"
           onClick={handleCopyInvite}
-          title="Copy clan room invite link to open in another tab or device"
-          aria-label={`Copy clan room invite link for ${roomName}`}
+          title="Copy room invite link to open in another tab or device"
+          aria-label={`Copy room invite link for ${roomName}`}
         >
-          <span className="room-label">Clan:</span>
+          <span className="room-label">Room:</span>
           <span className="room-name">{roomName}</span>
           {copied ? <Check size={14} className="text-emerald" /> : <Copy size={14} />}
         </button>
@@ -115,10 +114,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           className="pill-btn"
-          onClick={() => {
-            clashAudio.playClick();
-            onReturnToLobby();
-          }}
+          onClick={onReturnToLobby}
           title="Return to Lobby to create or join another room"
         >
           <DoorOpen size={14} />
@@ -129,10 +125,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             className="icon-btn"
-            onClick={() => {
-              clashAudio.playUndo();
-              onUndo();
-            }}
+            onClick={onUndo}
             disabled={!undoState.canUndo}
             title="My Personal Undo (Cmd/Ctrl+Z) — reverses only your edits"
           >
@@ -143,10 +136,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             className="icon-btn"
-            onClick={() => {
-              clashAudio.playUndo();
-              onRedo();
-            }}
+            onClick={onRedo}
             disabled={!undoState.canRedo}
             title="My Personal Redo (Cmd/Ctrl+Shift+Z)"
             aria-label="My Personal Redo"
@@ -163,10 +153,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               role="tab"
               aria-selected={workspaceMode === m.id}
               className={`mode-btn ${workspaceMode === m.id ? 'mode-btn-active' : ''}`}
-              onClick={() => {
-                clashAudio.playClick();
-                onWorkspaceModeChange(m.id);
-              }}
+              onClick={() => onWorkspaceModeChange(m.id)}
               title={`Switch to ${m.label} Mode (same live CRDT data)`}
             >
               {m.icon}
@@ -178,13 +165,10 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           className="ai-summary-btn"
-          onClick={() => {
-            clashAudio.playElixirMagic();
-            onOpenSummary();
-          }}
+          onClick={onOpenSummary}
           title="AI Summarize everything on this creative space"
         >
-          <ClashElixirSvg size={15} />
+          <Sparkles size={15} />
           <span>AI Summary</span>
         </button>
 
@@ -192,10 +176,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             className="pill-btn export-quick-btn"
-            onClick={() => {
-              clashAudio.playClick();
-              onExportPng();
-            }}
+            onClick={onExportPng}
             title="Export Full Board as High-DPI PNG"
           >
             <Download size={14} />
@@ -255,7 +236,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             <Users size={14} className="peers-icon" />
             <span>
               {isConnected
-                ? `${peers.length + 1} ${peers.length === 0 ? 'chief' : 'chiefs'}`
+                ? `${peers.length + 1} ${peers.length === 0 ? 'user' : 'users'}`
                 : '1 local'}
             </span>
             {isConnected && peers.length > 0 && (
@@ -329,14 +310,9 @@ export const TopBar: React.FC<TopBarProps> = ({
           )}
         </div>
 
-        <AudioControls />
-
         <button
           type="button"
-          onClick={() => {
-            clashAudio.playClick();
-            onToggleOffline();
-          }}
+          onClick={onToggleOffline}
           aria-pressed={isOffline}
           className={`sync-btn ${isOffline ? 'sync-offline' : isConnected ? 'sync-online' : 'sync-connecting'}`}
           title={

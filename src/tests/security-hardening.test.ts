@@ -31,10 +31,10 @@ describe('Security Primitives & Hardening Suite', () => {
   });
 
   it('hashes passwords with scrypt and validates HMAC room tokens timing-safely', () => {
-    const hash = hashRoomPassword('hunter2-clan');
+    const hash = hashRoomPassword('hunter2-studio');
     expect(hash).toBeTruthy();
     expect(hash!.startsWith('scrypt:')).toBe(true);
-    expect(verifyRoomPassword('hunter2-clan', hash)).toBe(true);
+    expect(verifyRoomPassword('hunter2-studio', hash)).toBe(true);
     expect(verifyRoomPassword('wrong-pass', hash)).toBe(false);
 
     const secret = 'test-secret-0123456789abcdef';
@@ -77,7 +77,7 @@ describe('Security Primitives & Hardening Suite', () => {
   it('strips untrusted image URLs and embeds CSP in printable HTML reports', () => {
     const sampleSummary: BoardSummary = {
       mode: 'smart-local',
-      headline: 'Sprint War Room',
+      headline: 'Sprint Planning Board',
       overview: 'Plan tasks cleanly.',
       stats: {
         total: 2,
@@ -93,9 +93,9 @@ describe('Security Primitives & Hardening Suite', () => {
       handwrittenNotes: [],
       flows: [],
       actionItems: ['Ship audit'],
-      contributors: ['Chief'],
+      contributors: ['Alex'],
       generatedAt: Date.now(),
-      markdown: '# Sprint War Room',
+      markdown: '# Sprint Planning Board',
     };
 
     const html = buildPrintableReportHtml(
@@ -193,7 +193,7 @@ describe('SyncServer HTTP & WebSocket Security Integration', () => {
     const createRes = await fetch(`${baseUrl}/api/rooms/auth`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mode: 'create', room: 'vault-alpha', password: 'secret-clan-key' }),
+      body: JSON.stringify({ mode: 'create', room: 'vault-alpha', password: 'secret-room-key' }),
     });
     expect(createRes.status).toBe(200);
     const created = (await createRes.json()) as { ok: boolean; token: string; locked: boolean };

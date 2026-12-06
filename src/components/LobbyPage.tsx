@@ -9,12 +9,10 @@ import {
   Lock,
   PlusCircle,
   RefreshCw,
+  Sparkles,
   Users,
   WifiOff,
 } from 'lucide-react';
-import { clashAudio } from '../audio/clashAudio';
-import { AudioControls } from './AudioControls';
-import { ClashShieldSvg } from './ClashEmblems';
 
 export interface LobbyRoomInfo {
   name: string;
@@ -117,40 +115,40 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
         y: 0.22,
         vx: 0.00018,
         vy: 0.00012,
-        w: 136,
+        w: 128,
         h: 78,
         fill: '#FEF08A',
-        text: 'Town Hall Plan',
+        text: '60 FPS Canvas',
       },
       {
         x: 0.78,
         y: 0.24,
         vx: -0.00015,
         vy: 0.00014,
-        w: 138,
+        w: 132,
         h: 78,
         fill: '#BAE6FD',
-        text: 'Offline War CRDT',
+        text: 'Offline CRDT',
       },
       {
         x: 0.2,
         y: 0.76,
         vx: 0.00014,
         vy: -0.00016,
-        w: 132,
+        w: 134,
         h: 78,
         fill: '#BBF7D0',
-        text: 'Chief Undo',
+        text: 'Personal Undo',
       },
       {
         x: 0.76,
         y: 0.75,
         vx: -0.00016,
         vy: -0.00013,
-        w: 140,
+        w: 136,
         h: 78,
         fill: '#DDD6FE',
-        text: '4x War Modes',
+        text: 'PulseMorph 4x',
       },
     ];
 
@@ -173,9 +171,31 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
     const draw = (now: number) => {
       const W = window.innerWidth;
       const H = window.innerHeight;
-      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#070b14';
+      ctx.fillRect(0, 0, W, H);
 
-      // Update floating subtle strategy markers
+      // Subtle dot grid
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.14)';
+      for (let gx = 20; gx < W; gx += 42) {
+        for (let gy = 20; gy < H; gy += 42) {
+          ctx.fillRect(gx, gy, 1.5, 1.5);
+        }
+      }
+
+      // Soft ambient glows
+      const g1 = ctx.createRadialGradient(W * 0.25, H * 0.25, 10, W * 0.25, H * 0.25, W * 0.45);
+      g1.addColorStop(0, 'rgba(56, 189, 248, 0.14)');
+      g1.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = g1;
+      ctx.fillRect(0, 0, W, H);
+
+      const g2 = ctx.createRadialGradient(W * 0.78, H * 0.75, 10, W * 0.78, H * 0.75, W * 0.45);
+      g2.addColorStop(0, 'rgba(129, 140, 248, 0.14)');
+      g2.addColorStop(1, 'rgba(129, 140, 248, 0)');
+      ctx.fillStyle = g2;
+      ctx.fillRect(0, 0, W, H);
+
+      // Update floating nodes
       for (const n of nodes) {
         n.x += n.vx;
         n.y += n.vy;
@@ -183,17 +203,48 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
         if (n.y < 0.08 || n.y > 0.84) n.vy *= -1;
       }
 
-      // Draw translucent orbiting clan chief cursors around edges
-      const t = now * 0.0006;
+      // Draw curved connectors between nodes
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < nodes.length; i++) {
+        const a = nodes[i];
+        const b = nodes[(i + 1) % nodes.length];
+        const ax = a.x * W + a.w / 2;
+        const ay = a.y * H + a.h / 2;
+        const bx = b.x * W + b.w / 2;
+        const by = b.y * H + b.h / 2;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.bezierCurveTo((ax + bx) / 2, ay, (ax + bx) / 2, by, bx, by);
+        ctx.stroke();
+      }
+
+      // Draw translucent floating sticky cards
+      ctx.globalAlpha = 0.22;
+      for (const n of nodes) {
+        const nx = n.x * W;
+        const ny = n.y * H;
+        ctx.fillStyle = n.fill;
+        ctx.beginPath();
+        ctx.roundRect(nx, ny, n.w, n.h, 10);
+        ctx.fill();
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '700 12px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(n.text, nx + n.w / 2, ny + n.h / 2);
+      }
+      ctx.globalAlpha = 1;
+
+      // Orbiting multiplayer cursors
+      const t = now * 0.0007;
       for (const c of cursors) {
-        const cx = W * 0.5 + Math.cos(t + c.phase) * (W * 0.4);
-        const cy = H * 0.5 + Math.sin(t * 1.2 + c.phase) * (H * 0.38);
+        const cx = W * 0.5 + Math.cos(t + c.phase) * (W * 0.34);
+        const cy = H * 0.5 + Math.sin(t * 1.3 + c.phase) * (H * 0.32);
         ctx.save();
-        ctx.globalAlpha = 0.72;
+        ctx.globalAlpha = 0.65;
         ctx.translate(cx, cy);
         ctx.fillStyle = c.color;
-        ctx.strokeStyle = '#1f1005';
-        ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.moveTo(0, 0);
         ctx.lineTo(0, 14);
@@ -204,9 +255,8 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
         ctx.lineTo(12, 7);
         ctx.closePath();
         ctx.fill();
-        ctx.stroke();
 
-        ctx.font = '700 11px Nunito, sans-serif';
+        ctx.font = '600 11px Inter, sans-serif';
         const tw = ctx.measureText(c.label).width + 10;
         ctx.beginPath();
         ctx.roundRect(10, 11, tw, 18, 5);
@@ -257,12 +307,10 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
         error?: string;
       };
       if (!resp.ok || !data.ok) {
-        clashAudio.playError();
         setError(data.error || 'Unable to enter room.');
         return;
       }
 
-      clashAudio.playEnterHall();
       onEnterRoom({
         roomName: data.room || trimmedRoom,
         userName: trimmedUser,
@@ -270,7 +318,6 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
       });
     } catch {
       // Offline local fallback when server is unreachable
-      clashAudio.playEnterHall();
       onEnterRoom({
         roomName: trimmedRoom.replace(/[^a-zA-Z0-9_-]/g, '_'),
         userName: trimmedUser,
@@ -283,48 +330,23 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
 
   return (
     <div className="lobby-root">
-      <div
-        className="lobby-bg-art"
-        style={{ backgroundImage: 'url(/clash-village-bg.jpg)' }}
-        aria-hidden="true"
-      />
-      <div className="lobby-bg-scrim" aria-hidden="true" />
       <canvas ref={bgCanvasRef} className="lobby-bg-canvas" />
 
-      {showIntro && (
-        <div className="intro-audio-corner">
-          <AudioControls />
-        </div>
-      )}
-
       {showIntro ? (
-        <div
-          className="intro-stage"
-          onClick={() => {
-            clashAudio.playClick();
-            setShowIntro(false);
-          }}
-        >
-          <div className="intro-badge">PS-WEB-03 • CLAN WAR STRATEGY STUDIO</div>
-
-          <div className="clash-logo-lockup">
-            <div className="clash-logo-words">
-              <div className="clash-logo-top">PULSE</div>
-              <div className="clash-logo-mid">
-                <span className="clash-logo-of">of</span>
-                <span className="clash-logo-bottom">CANVAS</span>
-              </div>
-            </div>
-            <ClashShieldSvg size={82} className="clash-hero-shield" />
+        <div className="intro-stage" onClick={() => setShowIntro(false)}>
+          <div className="intro-badge">PS-WEB-03 • ZERO-LAG CREATIVE STUDIO</div>
+          <div className="intro-logo-ring">
+            <Sparkles size={34} />
           </div>
-
+          <h1 className="intro-title">PulseCanvas</h1>
           <p className="intro-tagline">
-            60 FPS Real-Time Strategy Board • Offline CRDT Sync • Chief Undo • AI Ink Reader
+            60 FPS Real-Time Multiplayer Canvas • Offline-First CRDT Sync • Personal Undo •
+            PulseMorph
           </p>
           <div className="intro-pills">
-            <span>War Map Canvas</span>
+            <span>Spatial Canvas</span>
             <span>Kanban &amp; Table</span>
-            <span>Ink OCR &amp; Summary</span>
+            <span>AI Ink Reader</span>
             <span>Multilingual Sync</span>
           </div>
           <button
@@ -332,11 +354,10 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
             className="intro-enter-btn"
             onClick={(e) => {
               e.stopPropagation();
-              clashAudio.playClick();
               setShowIntro(false);
             }}
           >
-            <span>Enter Clan Hall</span>
+            <span>Enter Lobby</span>
             <ArrowRight size={17} />
           </button>
         </div>
@@ -344,27 +365,19 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
         <div className="lobby-container">
           <div className="lobby-brand-header">
             <div className="lobby-brand-left">
-              <ClashShieldSvg size={42} className="clash-hero-shield-sm" />
+              <div className="brand-icon">
+                <Sparkles size={16} />
+              </div>
               <div>
-                <div className="lobby-brand-name">PulseCanvas Clan Hall</div>
+                <div className="lobby-brand-name">PulseCanvas Lobby</div>
                 <div className="lobby-brand-sub">
-                  Forge a password-locked War Room or join an active Clan
+                  Create a password-protected studio or join an active room
                 </div>
               </div>
             </div>
-            <div className="lobby-header-actions">
-              <AudioControls />
-              <button
-                type="button"
-                className="lobby-replay-btn"
-                onClick={() => {
-                  clashAudio.playClick();
-                  setShowIntro(true);
-                }}
-              >
-                Replay Intro
-              </button>
-            </div>
+            <button type="button" className="lobby-replay-btn" onClick={() => setShowIntro(true)}>
+              Replay Intro
+            </button>
           </div>
 
           <div className="lobby-grid">
@@ -377,13 +390,12 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                   aria-selected={mode === 'create'}
                   className={`lobby-tab ${mode === 'create' ? 'lobby-tab-active' : ''}`}
                   onClick={() => {
-                    clashAudio.playClick();
                     setMode('create');
                     setError(null);
                   }}
                 >
                   <PlusCircle size={15} />
-                  <span>Create Clan Room</span>
+                  <span>Create Lobby</span>
                 </button>
                 <button
                   type="button"
@@ -391,13 +403,12 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                   aria-selected={mode === 'join'}
                   className={`lobby-tab ${mode === 'join' ? 'lobby-tab-active' : ''}`}
                   onClick={() => {
-                    clashAudio.playClick();
                     setMode('join');
                     setError(null);
                   }}
                 >
                   <Users size={15} />
-                  <span>Join Clan Room</span>
+                  <span>Join Lobby</span>
                 </button>
               </div>
 
@@ -421,10 +432,7 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
                     <button
                       type="button"
                       className="lobby-dice-btn"
-                      onClick={() => {
-                        clashAudio.playClick();
-                        setRoomName(generateRoomSlug());
-                      }}
+                      onClick={() => setRoomName(generateRoomSlug())}
                     >
                       <Dices size={13} /> Random ID
                     </button>
@@ -480,10 +488,10 @@ export const LobbyPage: React.FC<LobbyPageProps> = ({
               <button type="submit" className="lobby-submit-btn" disabled={submitting}>
                 <span>
                   {submitting
-                    ? 'Entering Gate...'
+                    ? 'Connecting...'
                     : mode === 'create'
-                      ? 'Forge & Enter War Room'
-                      : 'Enter War Room'}
+                      ? 'Create & Enter Room'
+                      : 'Enter Room'}
                 </span>
                 <ArrowRight size={16} />
               </button>

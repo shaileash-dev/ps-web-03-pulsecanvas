@@ -6,7 +6,6 @@ import {
   recognizePenClusters,
   warmupPenOcr,
 } from '../ai/handwriting';
-import { clashAudio } from '../audio/clashAudio';
 import { AnchorSide, CanvasItemSnapshot } from '../crdt/docSchema';
 import { PeerAwarenessState, StudioStore } from '../crdt/studioStore';
 import { renderCanvas } from './renderer';
@@ -243,7 +242,6 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
         title: cfg.title,
       });
       store.stopUndoCapturing();
-      clashAudio.playPlace();
       onSelectedIdsChange([newId]);
       onSelectTool('select');
       setEditingId(newId);
@@ -385,7 +383,7 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
         e.preventDefault();
-        if (store.undo()) clashAudio.playUndo();
+        store.undo();
         return;
       }
       if (
@@ -393,7 +391,7 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
         (mod && e.key.toLowerCase() === 'y')
       ) {
         e.preventDefault();
-        if (store.redo()) clashAudio.playUndo();
+        store.redo();
         return;
       }
 
@@ -401,7 +399,6 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
         if (selectedSetRef.current.size > 0) {
           e.preventDefault();
           store.deleteItems(Array.from(selectedSetRef.current));
-          clashAudio.playErase();
           onSelectedIdsChange([]);
         }
         return;
@@ -696,7 +693,6 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
 
     if (batch.length > 0) {
       store.deleteItems(batch);
-      clashAudio.playErase();
       const nextSelected = Array.from(selectedSetRef.current).filter((id) => !erasedIds.has(id));
       if (nextSelected.length !== selectedSetRef.current.size) {
         onSelectedIdsChange(nextSelected);
@@ -1053,7 +1049,6 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
             );
             store.stopUndoCapturing();
             if (updated.length > 0) {
-              clashAudio.playElixirMagic();
               setMergeNotice(
                 `Added content onto ${updated.length} overlapped shape${updated.length > 1 ? 's' : ''}`
               );
@@ -1096,7 +1091,6 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
           stroke: '#38BDF8',
         });
         store.stopUndoCapturing();
-        clashAudio.playPlace();
         onSelectedIdsChange([id]);
       }
       onSelectTool('select');
@@ -1130,7 +1124,6 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
           strokeWidth: penWidthRef.current,
         });
         store.stopUndoCapturing();
-        clashAudio.playInkFinish();
 
         if (autoInkToTextRef.current) {
           pendingInkIdsRef.current.add(newPenId);
@@ -1200,7 +1193,6 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
               store.stopUndoCapturing();
 
               if (labels.length > 0) {
-                clashAudio.playElixirMagic();
                 setMergeNotice(`Ink → "${labels.join(', ')}"`);
                 if (mergeTimerRef.current !== null) {
                   window.clearTimeout(mergeTimerRef.current);
@@ -1341,10 +1333,7 @@ export const CanvasEngine: React.FC<CanvasEngineProps> = ({
           <button
             type="button"
             className={`pen-auto-btn ${autoInkToText ? 'pen-auto-active' : ''}`}
-            onClick={() => {
-              clashAudio.playClick();
-              setAutoInkToText((v) => !v);
-            }}
+            onClick={() => setAutoInkToText((v) => !v)}
             title={
               autoInkToText
                 ? 'Auto Ink → Letters: ON (converts handwriting to typed text 1s after writing)'

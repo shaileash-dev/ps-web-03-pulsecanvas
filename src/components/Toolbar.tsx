@@ -1,5 +1,4 @@
 import React from 'react';
-import { clashAudio } from '../audio/clashAudio';
 import {
   ArrowUpRight,
   Circle,
@@ -39,10 +38,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({ activeTool, onSelectTool }) =>
         <button
           key={tool.id}
           type="button"
-          onClick={() => {
-            clashAudio.playClick();
-            onSelectTool(tool.id);
-          }}
+          onClick={() => onSelectTool(tool.id)}
           className={`tool-btn ${activeTool === tool.id ? 'tool-btn-active' : ''}`}
           title={`${tool.label} (${tool.shortcut})`}
           aria-label={`${tool.label} (${tool.shortcut})`}
